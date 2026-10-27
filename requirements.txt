@@ -1,0 +1,8 @@
+requests>=2.31
+beautifulsoup4>=4.12
+openpyxl>=3.1
+pyyaml>=6.0
+playwright>=1.44
+winotify>=1.1
+pytesseract>=0.3.10
+pillow>=10.0

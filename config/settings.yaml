@@ -1,0 +1,74 @@
+# ---------------------------------------------------------------
+# Agent settings
+# ---------------------------------------------------------------
+
+# Jobs below this match score (0-100) are left out of the report.
+min_score: 30
+
+# How long to remember a job after it disappears from the sites.
+forget_after_days: 60
+
+sites:
+  topjobs:
+    enabled: true
+    # topjobs.lk functional areas: SDQ = IT-Software/DB/QA/Web, HNS = IT-Hardware/Networks/Systems
+    categories: [SDQ, HNS]
+  xpress:
+    enabled: true
+    # xpress.jobs categories: internship-jobs, it-jobs, quality-assurance, it-hware, trainee, startup
+    categories: [internship-jobs, it-jobs, quality-assurance]
+    max_pages: 3          # 50 newest jobs per page
+  rooster:
+    enabled: true
+    # Rooster loads 20 jobs at a time. Each "Load More" = 20 older jobs.
+    max_load_more: 12
+    stop_when_older_than_days: 10
+  itpro:
+    enabled: true
+    # itpro.lk internship list: 50 newest per page, IT jobs only.
+    max_pages: 3
+    stop_when_older_than_days: 21
+
+browser:
+  # Uses Microsoft Edge that is already on Windows (no extra download).
+  channel: msedge
+  headless: true
+
+# Seconds to wait between page loads on the same site (be polite).
+page_delay_seconds: [1.0, 2.5]
+
+apply:
+  max_emails_per_run: 15
+  delay_between_emails_seconds: [25, 50]
+  bcc_yourself: false           # off: sent applications are already in your Gmail Sent folder
+  # ITPro.lk 'Apply now' forms (name, email, cover letter, CV). 'Email me a copy' is always ticked.
+  max_itpro_forms_per_run: 15
+  delay_between_itpro_forms_seconds: [20, 40]
+  smtp_host: smtp.gmail.com
+  smtp_port: 587
+
+# Optional: read job details from topjobs ad IMAGES (most topjobs ads are images).
+# Needs Tesseract OCR installed: https://github.com/UB-Mannheim/tesseract/wiki
+ocr:
+  enabled: true
+  tesseract_path: 'C:\Program Files\Tesseract-OCR\tesseract.exe'
+
+notify: true
+
+# ---------------------------------------------------------------
+# Tailored letters (Google Gemini API). Needs GEMINI_API_KEY in .env.
+# Gemini only sees the job title, company, ad text and the facts sheet
+# built from profile.yaml - never your phone, email, links or CV file.
+# It only returns text; every letter is checked before use, and the
+# standard email_template.txt is used whenever a check fails.
+# ---------------------------------------------------------------
+letter_writer:
+  enabled: true
+  # tried in order; the next one is used if a model is not available to your key
+  models: [gemini-3.5-flash-lite, gemini-3.8-flash, gemini-flash-latest]
+  temperature: 0.4
+  attempts_per_job: 2             # rewrite once if the first draft breaks a rule
+  min_seconds_between_calls: 5    # stays under the free-tier per-minute limit
+  max_job_text_chars: 6000
+  min_job_text_chars: 250         # shorter ads (e.g. image ads without OCR text) get the standard letter
+

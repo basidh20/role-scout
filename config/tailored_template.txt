@@ -1,0 +1,14 @@
+SUBJECT: Application for {job_title} - {name}
+
+Dear Hiring Manager,
+
+{letter_paragraphs}
+
+I have attached my CV for your consideration. I would welcome the opportunity to discuss how I can contribute to your team, and I am available for an interview at your convenience.
+
+Thank you for your time and consideration.
+
+Kind regards,
+{name}
+{phone} | {email}
+{linkedin} | {github}

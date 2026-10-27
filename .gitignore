@@ -1,0 +1,19 @@
+# secrets and local environment
+.env
+.venv/
+__pycache__/
+*.pyc
+
+# personal data and run output (not code)
+data/
+reports/
+logs/
+cv/
+*.xlsx
+*.zip
+*.lock
+_to_delete/
+_archive/
+
+# old manual backups (Git keeps history now)
+*.bak
