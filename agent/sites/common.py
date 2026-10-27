@@ -6,6 +6,7 @@ import random
 import re
 import time
 from contextlib import contextmanager
+from datetime import date
 
 import requests
 
@@ -32,6 +33,48 @@ def set_delay(rng):
 
 def polite_pause():
     time.sleep(random.uniform(*_delay_range))
+
+
+# ---------- reusing ad details already in the database ----------
+# Opening every ad page on every run is what made searches take 5-17 minutes. An ad
+# already opened in the last `refetch_details_after_days` days is not opened again.
+_refresh_days = 7
+PAGE_NOTES = ("The application form has extra questions",)      # notes that come from the ad page
+_PAGE_FIELDS = ("description", "description_source", "ad_image_url", "apply_method", "apply_email",
+                "apply_note", "details_at", "fit", "fit_reason")
+_FILL_FIELDS = ("company", "category", "job_type", "location", "posted", "closing", "closing_iso")
+
+
+def set_refresh_days(days):
+    global _refresh_days
+    _refresh_days = max(0, int(days))
+
+
+def mark_fetched(job) -> None:
+    job.details_at = date.today().isoformat()
+
+
+def reuse_known(job, known: dict | None) -> bool:
+    """Copies the saved details of an ad opened recently instead of opening its page again."""
+    old = (known or {}).get(job.key)
+    if old is None or _refresh_days == 0:
+        return False
+    if old.description_source == "title only" and not old.ad_image_url:
+        return False                     # the page failed to load last time: try again
+    try:
+        age = (date.today() - date.fromisoformat((old.details_at or "")[:10])).days
+    except ValueError:
+        return False
+    if age >= _refresh_days:
+        return False
+    for f in _PAGE_FIELDS:
+        setattr(job, f, getattr(old, f))
+    for f in _FILL_FIELDS:                # the listing's own value wins (fresher closing dates etc.)
+        if not getattr(job, f) and getattr(old, f):
+            setattr(job, f, getattr(old, f))
+    job.expired = job.expired or old.expired
+    job.notes += [n for n in old.notes if n in PAGE_NOTES and n not in job.notes]
+    return True
 
 
 def session() -> requests.Session:

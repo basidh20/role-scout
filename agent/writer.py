@@ -247,19 +247,21 @@ class LetterWriter:
         return text, problems
 
     # ---------------- the API call ----------------
-    def _call(self, prompt: str) -> tuple[list[str], str]:
+    def _call(self, prompt: str, system: str = RULES, schema: dict | None = None, parse=None):
+        """One Gemini request. Defaults = the letter paragraphs; the fit check passes its own rules."""
         body = {
-            "systemInstruction": {"parts": [{"text": RULES}]},
+            "systemInstruction": {"parts": [{"text": system}]},
             "contents": [{"role": "user", "parts": [{"text": prompt}]}],
             "generationConfig": {
                 "temperature": self.temperature,
                 "maxOutputTokens": 2048,
                 "responseMimeType": "application/json",
-                "responseSchema": {"type": "OBJECT",
-                                   "properties": {"paragraphs": {"type": "ARRAY", "items": {"type": "STRING"}}},
-                                   "required": ["paragraphs"]},
+                "responseSchema": schema or {"type": "OBJECT",
+                                             "properties": {"paragraphs": {"type": "ARRAY", "items": {"type": "STRING"}}},
+                                             "required": ["paragraphs"]},
             },
         }
+        parse = parse or self._parse
         models = ([self._good_model] if self._good_model else []) + [m for m in self.models if m != self._good_model]
         last_err = "no model answered"
         for model in models:
@@ -277,7 +279,7 @@ class LetterWriter:
                     continue
                 if r.status_code == 200:
                     self._good_model = model
-                    return self._parse(r.json()), model
+                    return parse(r.json()), model
                 msg = ""
                 try:
                     msg = (r.json().get("error") or {}).get("message", "")[:200]
@@ -298,7 +300,8 @@ class LetterWriter:
         raise RuntimeError(last_err)
 
     @staticmethod
-    def _parse(data: dict) -> list[str]:
+    def json_of(data: dict):
+        """The JSON object inside a Gemini answer."""
         cands = data.get("candidates") or []
         if not cands:
             reason = (data.get("promptFeedback") or {}).get("blockReason", "no answer")
@@ -314,6 +317,11 @@ class LetterWriter:
             if not m:
                 raise ValueError("answer was not JSON")
             obj = json.loads(m.group(0))
+        return obj
+
+    @classmethod
+    def _parse(cls, data: dict) -> list[str]:
+        obj = cls.json_of(data)
         paras = obj.get("paragraphs") if isinstance(obj, dict) else None
         if not isinstance(paras, list) or not all(isinstance(p, str) for p in paras):
             raise ValueError("answer had no paragraphs list")

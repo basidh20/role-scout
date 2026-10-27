@@ -1,0 +1,14 @@
+SUBJECT: Re: {original_subject}
+
+Dear Hiring Manager,
+
+I hope you are well. I am writing to follow up on my application for the {job_title} {position_word} at {company}, which I sent on {applied_date}.
+
+I remain very interested in this opportunity and would be glad to provide any further information or attend an interview at your convenience.
+
+Thank you for your time and consideration.
+
+Kind regards,
+{name}
+{phone} | {email}
+{linkedin} | {github}

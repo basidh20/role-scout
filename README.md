@@ -1,24 +1,46 @@
 # Internship Agent
 
-Finds software (and BA) internships that fit your CV on **topjobs.lk**, **xpress.jobs**, **rooster.jobs** and **itpro.lk** every 12 hours, lists them in an Excel tracker, and applies by email to the ones you mark **Y**.
+Finds software (and BA) internships that fit your CV on **topjobs.lk**, **xpress.jobs**, **rooster.jobs** and **itpro.lk** whenever you run a search, lists them in an Excel tracker, applies to the ones you mark **Y**, and tracks the replies.
 
 ## How you use it
 
-1. Every 12 hours the agent updates `Internship_Tracker.xlsx` (new jobs are blue, at the top) and saves a snapshot in `reports\search_<date>.xlsx`. You get a Windows notification when something new appears.
-2. Open `Internship_Tracker.xlsx`, type **Y** (apply) or **N** (skip) in the yellow column, save and close Excel.
-3. Optional: double-click `preview_emails.bat` to see exactly what will be sent (copies land in `reports\sent_emails\PREVIEW_*.eml`, open with Outlook/Mail). Nothing is sent.
-4. Double-click `apply.bat`. It lists what it will do and asks once before sending.
+1. Double-click `run_search.bat`. It updates `Internship_Tracker.xlsx` (new jobs are blue, at the top), saves a snapshot in `reports\search_<date>.xlsx`, and checks Gmail for replies. Takes about 2-3 minutes.
+2. Open `Internship_Tracker.xlsx`, type **Y** (apply) or **N** (skip) in the yellow column, save and close Excel. (If Excel is still open when the agent needs the file, it asks you to save and close it - it no longer makes `Internship_Tracker_<date>.xlsx` copies.)
+3. Optional: double-click `preview_emails.bat` to see exactly what will be sent (copies land in `reports\sent_emails\PREVIEW_*.eml`). Nothing is sent.
+4. Double-click `apply.bat`. It lists what it will do and asks once before sending. Jobs it can't submit itself (login / reCAPTCHA / company portal) are opened for you one by one, with the letter on your clipboard - or later with `assist.bat`.
 5. A report appears in `reports\applications_<date>.xlsx`, and the tracker shows the status (green = applied).
+6. Replies show up in the tracker's **Reply** column. `followup.bat` sends one polite follow-up to email applications with no reply after 10 days (it shows the list and asks first).
+
+| Double-click | What it does |
+|---|---|
+| `run_search.bat` | New internships + reply check + tracker update |
+| `preview_emails.bat` | Builds the emails / ITPro forms for your Y jobs, sends nothing |
+| `apply.bat` | Applies to your Y jobs (asks once) |
+| `assist.bat` | Walks you through the jobs you have to apply for yourself |
+| `check_replies.bat` | Reply check only (Gmail, read-only) |
+| `preview_followups.bat` / `followup.bat` | See / send the follow-ups that are due |
+
+## Reposted ads are never applied to twice
+
+topjobs (and others) repost the same internship under a new ID. Before this check existed, one company got the same application three times (16, 22 and 25 Oct) and another twice.
+
+- Every application is remembered. A job with the same **company + title** (or the same **application email + title**) as one you already applied to is marked **Already applied (repost)** (grey, near the bottom) and is not sent, even if it is marked Y.
+- To apply again anyway: `apply.bat --allow-reapply`.
+- The same ad listed twice that you have not applied to yet is shown once (the copy the agent can apply to, closing last, is kept; your Y moves to it).
 
 ## What "Agent can apply?" means
 
 | Value | What happens when you mark Y |
 |---|---|
 | Yes - agent emails your CV | Sends an email from your Gmail to the employer's application address, CV attached (it shows up in your Gmail Sent folder) |
-| No - needs login | XpressJobs "Apply" needs your XpressJobs account. Listed in the report with the link |
-| No - site form with reCAPTCHA | topjobs/Rooster web form. Listed with the link (no account needed) |
+| No - needs login | XpressJobs "Apply" needs your XpressJobs account. The agent opens it in your browser with the letter and CV ready; you submit |
+| No - site form with reCAPTCHA | topjobs/Rooster web form. Opened for you the same way (no account needed) |
 | Yes - agent fills the ITPro.lk form | Submits ITPro's "Apply now" form: your name, email, the same cover letter as the emails, and your CV. "Email me a copy of my job application" is always ticked, so ITPro emails you a copy. Skipped if ITPro says you already applied. A text copy is saved in `reports\sent_emails\*_ITPro_form.txt` |
-| No - company website | The ad sends you to the company's own careers portal |
+| No - company website | The ad sends you to the company's own careers portal - opened for you the same way |
+
+### Applying yourself (assist)
+
+For each job the agent can't submit: the cover letter goes on your clipboard (Ctrl+V), the right CV is shown in Explorer (drag it into the upload box) and the page opens in your normal browser, where you are already signed in. Then you answer **D** (I applied), **L** (later), **N** (not applying) or **Q** (stop). The agent never signs in, solves a reCAPTCHA or presses submit for you. A copy of each letter and link is saved in `reports\apply_yourself\`.
 
 On topjobs, ads with an "Apply by email" button include the employer's application address, so those can usually be emailed directly.
 
@@ -53,6 +75,22 @@ Each email / ITPro cover letter gets two middle paragraphs written for that spec
 - The report's Details column says "Letter: tailored" or why the standard letter was used.
 - **Privacy:** on Gemini's free tier Google may use what is sent to improve its products. Only the job ad and the facts sheet are sent.
 
+## Replies and follow-ups
+
+- **Reply check** (every search, or `check_replies.bat`): reads Gmail over IMAP with the same app password, **read-only** - nothing is marked as read, moved or deleted, and nothing from your inbox is sent anywhere. A reply is matched by: it answers your application email, it comes from the address or company domain you applied to, or the company name is in the sender/subject. Job-board emails (ITPro copies etc.) are ignored.
+- **Reply column:** Interview, Assessment, Rejected, Replied, Acknowledged (automatic "we received your application"), Bounced (your email did not arrive). You get a Windows notification for interviews, assessments and bounces. The sorting is rule-based, so open the email before acting on it.
+- **Follow-ups** (`followup.bat`): one per email address, only for email applications at least 10 days old with no reply (an automatic acknowledgement does not count), never bounced and never followed up. It checks replies first and stops if Gmail can't be read. Sent as a reply in the same thread, no attachment. Text: `config\followup_template.txt`; days: `replies:` in `config\settings.yaml`. ITPro form applications have no address, so they get no follow-up.
+
+## Ranking: Match %, Pick % and Fit check
+
+- **Match %** - rule-based fit to the skills section of your CV (unchanged).
+- **Pick %** - learned from your own Y/N choices (jobs left without a Y for 3+ days count as passed). Shows how much a job looks like the ones you usually pick; **Why this Pick %** says what pushed it up or down. Waiting jobs are sorted by Match % and Pick % together. Runs on your laptop only.
+- **Fit check (Gemini)** - High / Medium / Low plus one sentence: the strongest match and the biggest gap. Same key and the same limits as the letters (Gemini sees only the ad and the CV facts sheet). Only goes into your tracker. Image-only ads are skipped. Up to 25 per search run (`fit_check:` in settings).
+
+## Faster searches
+
+An ad page opened in the last 7 days is not opened again - its saved details are reused. Searches went from 5-17 minutes to about 2. Change it with `refetch_details_after_days` in `config\settings.yaml` (0 = open every page every time).
+
 ## Remote internships
 
 Fully remote internships are left out of the tracker and never applied to, even if marked Y. Hybrid ones are kept. A job counts as remote when its location/type says Remote, its title says Remote, or the ad says things like "Work mode: Remote", "fully remote", "remote role" (and does not say hybrid).
@@ -63,10 +101,8 @@ Fully remote internships are left out of the tracker and never applied to, even 
    - Turn on 2-Step Verification for the Gmail account that will send (`your.name@gmail.com` by default).
    - Go to https://myaccount.google.com/apppasswords and create one called "Internship Agent".
    - Copy `.env.example` to `.env` and paste the 16-letter password after `GMAIL_APP_PASSWORD=`.
-2. **12-hour schedule**: right-click `schedule_task.ps1` -> Run with PowerShell (or: `powershell -ExecutionPolicy Bypass -File schedule_task.ps1`). Runs at 08:00 and 20:00; if the laptop was off, it runs when it can.
-   - Remove it: `Unregister-ScheduledTask -TaskName "Internship Agent - Search" -Confirm:$false`
-3. **Gemini API key** (for tailored letters): create a key at https://aistudio.google.com/apikey and paste it after `GEMINI_API_KEY=` in `.env`. Without it the standard letter is used.
-4. Run a search now: double-click `run_search.bat`.
+2. **Gemini API key** (for tailored letters and the fit check): create a key at https://aistudio.google.com/apikey and paste it after `GEMINI_API_KEY=` in `.env`. Without it the standard letter is used and the fit check is skipped.
+3. Run a search now: double-click `run_search.bat`.
 
 ## Changing things
 
@@ -83,12 +119,15 @@ Most topjobs ads are pictures. The agent reads them with Tesseract OCR (`C:\Prog
 | Path | What it is |
 |---|---|
 | `Internship_Tracker.xlsx` | Your working list (edit the Y/N column only) |
-| `reports\` | One report per search and per apply run, plus copies of every email sent |
+| `reports\` | One report per search and per apply run, copies of every email and follow-up sent (`sent_emails\`), and letters for jobs you apply to yourself (`apply_yourself\`) |
 | `logs\agent.log` | What happened on each run (check here if something looks wrong) |
-| `data\jobs.db` | The agent's memory of jobs already seen and applied to |
+| `data\jobs.db` | The agent's memory: jobs seen, applications, replies, follow-ups |
+
+The code is in a local Git repository (`.git`), so every change can be seen and undone - no more `.bak` copies. `.env`, your CVs, the database, reports and logs are kept out of it (`.gitignore`).
 
 ## Limits to know
 
 - Job sites change their pages. If a site shows an error in the search report, the scraper for that site needs a fix.
 - Rules decide the match score, so read the ad before saying Y.
 - Sending is capped at 15 emails per run with a pause between each.
+- The repost check compares company + title exactly (ignoring "Pvt Ltd", punctuation and case). A repost with a reworded title is not caught - the tracker's Notes still say "Also posted on ..." for same-run duplicates.

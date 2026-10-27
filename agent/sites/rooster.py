@@ -135,16 +135,19 @@ def _load_listing(settings: dict) -> str:
     return html
 
 
-def fetch(settings: dict, matcher, ocr=None) -> list[Job]:
+def fetch(settings: dict, matcher, ocr=None, known=None) -> list[Job]:
     html = _load_listing(settings)
     rows = parse_listing(html)
     log.info("rooster: %d recent jobs listed", len(rows))
     candidates = [j for j in rows if matcher.title_prefilter(j.title, j.job_type, j.category)]
-    log.info("rooster: %d internship candidates, opening their pages", len(candidates))
+    todo = [j for j in candidates if not common.reuse_known(j, known)]
+    log.info("rooster: %d internship candidates (%d already known), opening %d pages",
+             len(candidates), len(candidates) - len(todo), len(todo))
     s = common.session()
-    for job in candidates:
+    for job in todo:
         try:
             parse_job_page(common.get(s, job.url).text, job)
+            common.mark_fetched(job)
         except Exception as e:
             log.warning("rooster job failed %s: %s", job.url, e)
             job.description_source = "title only"

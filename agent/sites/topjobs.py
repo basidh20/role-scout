@@ -120,7 +120,7 @@ def parse_ad(html: str, job: Job) -> None:
         job.apply_method = APPLY_UNKNOWN
 
 
-def fetch(settings: dict, matcher, ocr=None) -> list[Job]:
+def fetch(settings: dict, matcher, ocr=None, known=None) -> list[Job]:
     cfg = settings["sites"]["topjobs"]
     s = common.session()
     candidates: dict[str, Job] = {}
@@ -134,12 +134,15 @@ def fetch(settings: dict, matcher, ocr=None) -> list[Job]:
                 candidates[job.key] = job
         common.polite_pause()
 
-    log.info("topjobs: %d internship candidates, opening their ads", len(candidates))
-    out = []
-    for job in candidates.values():
+    out = [j for j in candidates.values() if common.reuse_known(j, known)]
+    todo = [j for j in candidates.values() if j not in out]
+    log.info("topjobs: %d internship candidates (%d already known), opening %d ads",
+             len(candidates), len(out), len(todo))
+    for job in todo:
         try:
             r = common.get(s, job.url)
             parse_ad(r.text, job)
+            common.mark_fetched(job)
             if ocr and job.description_source == "title only" and job.ad_image_url:
                 text = ocr(s, job.ad_image_url)
                 if text:

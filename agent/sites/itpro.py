@@ -106,7 +106,7 @@ def parse_job_page(html: str, job: Job) -> None:
         job.apply_note = "ITPro 'Apply now' button opens the company's own careers page"
 
 
-def fetch(settings: dict, matcher, ocr=None) -> list[Job]:
+def fetch(settings: dict, matcher, ocr=None, known=None) -> list[Job]:
     cfg = settings["sites"].get("itpro", {})
     max_pages = int(cfg.get("max_pages", 3))
     oldest_allowed = datetime.now() - timedelta(days=int(cfg.get("stop_when_older_than_days", 21)))
@@ -129,10 +129,13 @@ def fetch(settings: dict, matcher, ocr=None) -> list[Job]:
         common.polite_pause()
     log.info("itpro: %d recent internships listed", len(rows))
     candidates = [j for j in rows if matcher.title_prefilter(j.title, j.job_type, j.category)]
-    log.info("itpro: %d internship candidates, opening their pages", len(candidates))
-    for job in candidates:
+    todo = [j for j in candidates if not common.reuse_known(j, known)]
+    log.info("itpro: %d internship candidates (%d already known), opening %d pages",
+             len(candidates), len(candidates) - len(todo), len(todo))
+    for job in todo:
         try:
             parse_job_page(common.get(s, job.url).text, job)
+            common.mark_fetched(job)
         except Exception as e:
             log.warning("itpro job failed %s: %s", job.url, e)
             job.description_source = "title only"

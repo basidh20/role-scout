@@ -8,6 +8,10 @@ min_score: 30
 # How long to remember a job after it disappears from the sites.
 forget_after_days: 60
 
+# An ad page opened in the last N days is not opened again (makes searches much faster).
+# 0 = open every page on every run.
+refetch_details_after_days: 7
+
 sites:
   topjobs:
     enabled: true
@@ -71,4 +75,15 @@ letter_writer:
   min_seconds_between_calls: 5    # stays under the free-tier per-minute limit
   max_job_text_chars: 6000
   min_job_text_chars: 250         # shorter ads (e.g. image ads without OCR text) get the standard letter
+
+# One-line fit check per job in the tracker (same Gemini key and the same limits on what it sees).
+fit_check:
+  enabled: true
+  max_per_run: 25                 # older waiting jobs are checked a few at a time
+
+# Replies to your applications (Gmail, read-only) and the one follow-up email.
+replies:
+  check_after_search: true        # every search run also checks for replies
+  followup_after_days: 10         # follow up on email applications with no reply after this many days
+  delay_between_followups_seconds: [25, 50]
 

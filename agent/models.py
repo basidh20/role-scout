@@ -50,6 +50,11 @@ class Job:
     secondary_matches: list[str] = field(default_factory=list)
     other_skills: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
+    # when the ad page was last opened (search reuses these details for a week instead of re-opening it)
+    details_at: str = ""
+    # one-line fit check against the CV facts sheet (Gemini), e.g. fit="High", fit_reason="..."
+    fit: str = ""
+    fit_reason: str = ""
 
     @property
     def key(self) -> str:

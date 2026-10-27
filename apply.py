@@ -4,6 +4,13 @@
   python apply.py --preview  -> builds the emails / ITPro forms and saves copies, sends nothing
   python apply.py --yes      -> no confirmation question
   python apply.py --rewrite  -> write the tailored letters again instead of reusing saved ones
+  python apply.py --assist   -> walk through the jobs you have to apply for yourself (assist.bat)
+  python apply.py --allow-reapply -> also apply to reposts of ads you already applied to (normally blocked)
+
+Reposted ads: if you already applied to the same job (same company + title, or same email + title),
+it is not sent again, even when it is marked Y.
+Jobs the agent can't apply to (login, reCAPTCHA, company portal): the agent prepares the letter and
+the right CV, opens the page in your browser and you submit it yourself.
 
 Each letter's middle paragraphs are tailored to the job ad (config/tailored_template.txt holds
 the fixed greeting, closing and signature). Letters are saved, so what --preview shows is exactly
@@ -25,16 +32,17 @@ import sys
 import time
 from datetime import datetime
 
-from agent import config
-from agent.db import (STATUS_APPLIED, STATUS_EXPIRED, STATUS_FAILED, STATUS_MANUAL, STATUS_SKIPPED,
-                      JobDB, now)
+from agent import assist, config
+from agent.db import (STATUS_APPLIED, STATUS_EXPIRED, STATUS_FAILED, STATUS_MANUAL, STATUS_REPOST, STATUS_SKIPPED,
+                      STATUS_SUPERSEDED, JobDB, now)
+from agent.history import History, reconcile
 from agent.emailer import GmailSender, build_message, clean_title, company_name, compose, save_copy
 from agent.extras import notify
 from agent.itpro_apply import FormUnavailable, ItproFormSender, save_form_copy
 from agent.cv_picker import CvChoice, CvPicker
 from agent.matcher import remote_reason
 from agent.models import APPLY_EMAIL, APPLY_LABELS, APPLY_SITE_FORM_OPEN
-from agent.report import _is_closed, write_apply_report, write_tracker
+from agent.report import _is_closed, wait_until_tracker_closed, write_apply_report, write_tracker
 from agent.writer import Letter, LetterWriter
 from search import sync_decisions
 
@@ -47,6 +55,69 @@ def _is_itpro_form(job) -> bool:
     return job.site == "itpro" and job.apply_method == APPLY_SITE_FORM_OPEN
 
 
+def make_letter_for(db, writer, rewrite: bool):
+    """Returns letter_for(job): the saved letter when the ad is unchanged, otherwise a new one."""
+    def letter_for(job) -> Letter:
+        company, title = company_name(job), clean_title(job.title)
+        fp = writer.fingerprint(job, company, title)
+        saved = db.get_letter(job.key)
+        if saved and saved["fingerprint"] == fp and not rewrite:
+            return Letter(paragraphs=saved["paragraphs"] or "", source=saved["source"],
+                          note=saved["note"] or "", model=saved["model"] or "", fingerprint=fp)
+        letter = writer.write(job, company, title)
+        # a standard letter caused only by a missing key / API trouble is not saved, so it is retried next time
+        if not letter.temporary:
+            db.save_letter(job.key, letter.fingerprint, letter.paragraphs, letter.source, letter.note, letter.model)
+            db.commit()
+        return letter
+    return letter_for
+
+
+def run_assist(db, settings, profile, picker, args, stamp) -> int:
+    """assist.bat: the jobs waiting for you to apply yourself, one by one."""
+    hist = History(db)
+    rows = [(r, JobDB.job_of(r)) for r in db.all_rows() if r["status"] == STATUS_MANUAL]
+    closed = [j for _, j in rows if _is_closed(j)]
+    rows = [(r, j) for r, j in rows if not _is_closed(j)]
+    if closed:
+        print(f"{len(closed)} job(s) on your apply-yourself list have closed and are left out.")
+    if not rows:
+        print("\nNothing to apply for yourself right now.")
+        return 0
+    if not assist.interactive():
+        print("assist.bat needs your keyboard - double-click it instead of running it in the background.")
+        return 1
+    print(f"\n{len(rows)} job(s) to apply for yourself. For each: the letter goes on your clipboard, the right CV "
+          "is shown in Explorer and the job page opens in your browser.")
+    ans = assist.ask("Type Y to start, or press Enter to stop: ")
+    if (ans or "").strip().upper() != "Y":
+        print("Stopped. Nothing was opened.")
+        return 0
+    writer = LetterWriter(settings, profile)
+    letter_for = make_letter_for(db, writer, args.rewrite)
+    for n, (row, job) in enumerate(rows, 1):
+        prev = hist.previous(job)
+        if prev:
+            print(f"\n[{n}/{len(rows)}] {job.title} | {job.company} - already applied on {prev['applied_at'][:10]}, skipped.")
+            db.set_status(job.key, STATUS_REPOST, f"Same ad you applied to on {prev['applied_at'][:10]} ({prev['key']})")
+            continue
+        cv = picker.choose(job)
+        subject, body = compose(profile, job, letter_for(job).paragraphs)
+        pack = assist.save_pack(job, subject, body, cv, stamp)
+        outcome = assist.walk_one(n, len(rows), job, body, cv, pack)
+        if outcome == "done":
+            db.set_status(job.key, STATUS_APPLIED, f"You applied on {assist.where(job)}", applied=True)
+        elif outcome == "no":
+            db.set_decision(job.key, "N")
+            db.set_status(job.key, STATUS_SKIPPED, "You chose not to apply")
+        db.commit()
+        if outcome == "quit":
+            break
+    write_tracker(db, int(settings.get("min_score", 30)))
+    print("\nDone. The tracker is updated.")
+    return 0
+
+
 def main() -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -54,6 +125,8 @@ def main() -> int:
     ap.add_argument("--preview", action="store_true", help="build emails / forms but do not send")
     ap.add_argument("--yes", action="store_true", help="do not ask for confirmation")
     ap.add_argument("--rewrite", action="store_true", help="write tailored letters again (ignore saved ones)")
+    ap.add_argument("--assist", action="store_true", help="apply yourself to the jobs the agent can't do")
+    ap.add_argument("--allow-reapply", action="store_true", help="also apply to reposts of jobs already applied to")
     args = ap.parse_args()
 
     config.ensure_dirs()
@@ -81,12 +154,23 @@ def main() -> int:
 
     db = JobDB()
     try:
+        wait_until_tracker_closed("so your latest Y/N choices are read")
         sync_decisions(db, log)
-        chosen, remote, blocked = [], [], []
+        reconcile(db, log)                       # reposts of jobs you applied to / duplicate ads
+        if args.assist:
+            return run_assist(db, settings, profile, picker, args, stamp)
+        hist = History(db)
+        chosen, remote, blocked, repeats = [], [], [], []
         for row in db.all_rows():
-            if row["decision"] != "Y" or row["status"] in (STATUS_APPLIED, STATUS_MANUAL, STATUS_SKIPPED):
+            if row["decision"] != "Y" or row["status"] in (STATUS_APPLIED, STATUS_MANUAL, STATUS_SKIPPED,
+                                                           STATUS_SUPERSEDED):
                 continue
             job = JobDB.job_of(row)
+            prev = None if args.allow_reapply else hist.previous(job)
+            if prev:                              # same ad as one you already applied to: never twice
+                if row["status"] != STATUS_REPOST:
+                    repeats.append((job, prev))
+                continue
             why = remote_reason(job)
             if why:
                 remote.append((job, why))     # fully remote internships are not wanted
@@ -104,6 +188,12 @@ def main() -> int:
             print(f"  Not applying (BA rule): {clean_title(job.title)} | {job.company} - {cvs[job.key].blocked}")
             if not args.preview:
                 db.set_status(job.key, STATUS_SKIPPED, f"Not applied - {cvs[job.key].blocked}")
+        for job, prev in repeats:
+            print(f"  Not applying (already applied on {prev['applied_at'][:10]}): {clean_title(job.title)} | "
+                  f"{job.company} - same ad. Use --allow-reapply to send it anyway.")
+            if not args.preview:
+                db.set_status(job.key, STATUS_REPOST,
+                              f"Same ad you applied to on {prev['applied_at'][:10]} ({prev['key']}) - not applied again")
         db.commit()
         if not chosen:
             print("\nNo new jobs marked Y in Internship_Tracker.xlsx. Mark some with Y, save, close Excel and run again.")
@@ -130,27 +220,13 @@ def main() -> int:
             if len(forms) > form_cap:
                 print(f"  ({len(forms) - form_cap} more will go next time - limit is {form_cap} per run)")
         if manual:
-            print(f"  {len(manual)} need you to apply on the website (links will be in the report).")
+            print(f"  {len(manual)} need you to apply on the website - the agent opens them for you with the letter ready.")
 
         # ---------------- letters (written before you confirm, saved for reuse) ----------------
         writer = LetterWriter(settings, profile)
         letters: dict[str, Letter] = {}
-
-        def letter_for(job) -> Letter:
-            company, title = company_name(job), clean_title(job.title)
-            fp = writer.fingerprint(job, company, title)
-            saved = db.get_letter(job.key)
-            if saved and saved["fingerprint"] == fp and not args.rewrite:
-                return Letter(paragraphs=saved["paragraphs"] or "", source=saved["source"],
-                              note=saved["note"] or "", model=saved["model"] or "", fingerprint=fp)
-            letter = writer.write(job, company, title)
-            # a standard letter caused only by a missing key / API trouble is not saved, so it is retried next time
-            if not letter.temporary:
-                db.save_letter(job.key, letter.fingerprint, letter.paragraphs, letter.source, letter.note, letter.model)
-                db.commit()
-            return letter
-
-        to_write = [j for _, j in emails[:cap] + forms[:form_cap] if not _is_closed(j)]
+        letter_for = make_letter_for(db, writer, args.rewrite)
+        to_write = [j for _, j in emails[:cap] + forms[:form_cap] + manual if not _is_closed(j)]
         if to_write:
             ok, why = writer.ready()
             if not ok:
@@ -194,11 +270,12 @@ def main() -> int:
             results.append({"result": result, "title": job.title, "company": job.company,
                             "site": job.site_name, "url": job.url, "time": now(), **kw})
 
+        late_manual = []
+
         def hand_back(job, why):
-            """Can't be done by the agent after all -> goes to the 'apply yourself' list."""
-            record(job, "Apply yourself - open the link", detail=f"{why} Upload your {cvs[job.key].kind} CV.")
-            if not args.preview:
-                db.set_status(job.key, STATUS_MANUAL, why)
+            """Can't be done by the agent after all -> goes to the 'apply yourself' list below."""
+            job.apply_note = why
+            late_manual.append((None, job))
 
         # ---------------- emails ----------------
         to_send = emails[:cap]
@@ -230,6 +307,7 @@ def main() -> int:
                             continue
                         ctx.send(msg)
                         save_copy(msg, job, stamp, preview=False)
+                        db.set_message_id(job.key, msg["Message-ID"])   # lets the reply check find answers
                         sent_to.add(dedupe)
                         db.set_status(job.key, STATUS_APPLIED, f"Emailed {job.apply_email}", applied=True)
                         db.commit()
@@ -299,14 +377,45 @@ def main() -> int:
                 if i < len(to_fill) - 1:
                     time.sleep(random.uniform(*acfg.get("delay_between_itpro_forms_seconds", [20, 40])))
 
-        # ---------------- apply yourself ----------------
-        for row, job in manual:
-            how = job.apply_note or APPLY_LABELS.get(job.apply_method, "")
-            record(job, "Apply yourself - open the link",
-                   detail=f"{APPLY_LABELS.get(job.apply_method, '')}. {how} | Use your {cvs[job.key].kind} CV "
-                          f"(cv\\{cvs[job.key].kind})")
-            if not args.preview:
-                db.set_status(job.key, STATUS_MANUAL, how)
+        # ---------------- apply yourself: the agent opens everything, you submit ----------------
+        for _, job in manual + late_manual:
+            if _is_closed(job):
+                record(job, "Not sent - closed", detail=f"Closing date {job.closing_iso or job.closing} has passed")
+                if not args.preview:
+                    db.set_status(job.key, STATUS_EXPIRED, "Closed before applying")
+        yourself = [(j, j.apply_note or APPLY_LABELS.get(j.apply_method, "")) for _, j in manual + late_manual
+                    if not _is_closed(j)]
+        walk = False
+        if yourself and not args.preview and assist.interactive():
+            ans = assist.ask(f"\n{len(yourself)} job(s) need you to apply on the website. Open them now, one by one, "
+                             "with the letter on your clipboard? Type Y to start, or press Enter to do it later "
+                             "with assist.bat: ")
+            walk = (ans or "").strip().upper() == "Y"
+        stopped = False
+        for n, (job, how) in enumerate(yourself, 1):
+            cv = cvs[job.key]
+            if job.key not in letters:
+                letters[job.key] = letter_for(job)
+            subject, body = compose(profile, job, letters[job.key].paragraphs)
+            pack = assist.save_pack(job, subject, body, cv, stamp)
+            outcome = "later"
+            if walk and not stopped:
+                outcome = assist.walk_one(n, len(yourself), job, body, cv, pack)
+                stopped = outcome == "quit"
+            if outcome == "done":
+                db.set_status(job.key, STATUS_APPLIED, f"You applied on {assist.where(job)}", applied=True)
+                record(job, "Applied - by you", detail=f"{cv.kind} CV | letter: reports\\apply_yourself\\{pack.name}")
+            elif outcome == "no":
+                db.set_decision(job.key, "N")
+                db.set_status(job.key, STATUS_SKIPPED, "You chose not to apply")
+                record(job, "Not applying - your choice")
+            else:
+                record(job, "Apply yourself - open the link",
+                       detail=f"{APPLY_LABELS.get(job.apply_method, '')}. {how} | Use your {cv.kind} CV "
+                              f"(cv\\{cv.kind}) | Letter ready: reports\\apply_yourself\\{pack.name} | Run assist.bat")
+                if not args.preview:
+                    db.set_status(job.key, STATUS_MANUAL, how)
+            db.commit()
         db.commit()
 
         report = write_apply_report(results, stamp)
@@ -314,11 +423,13 @@ def main() -> int:
         sent = sum(1 for r in results if r["result"] == "Applied - email sent")
         filled = sum(1 for r in results if r["result"] == "Applied - ITPro form submitted")
         failed = sum(1 for r in results if r["result"].startswith("Failed"))
-        yourself = sum(1 for r in results if r["result"].startswith("Apply yourself"))
-        print(f"\nDone. Emails sent: {sent}, ITPro forms submitted: {filled}, failed: {failed}, apply yourself: {yourself}.")
+        by_you = sum(1 for r in results if r["result"] == "Applied - by you")
+        todo = sum(1 for r in results if r["result"].startswith("Apply yourself"))
+        print(f"\nDone. Emails sent: {sent}, ITPro forms submitted: {filled}, applied by you: {by_you}, "
+              f"failed: {failed}, still to apply yourself: {todo}" + (" (run assist.bat)" if todo else "") + ".")
         print(f"Report: {report}")
         notify(settings, "Applications done",
-               f"Emails {sent}, ITPro forms {filled}, failed {failed}, {yourself} to apply yourself", report)
+               f"Emails {sent}, ITPro forms {filled}, by you {by_you}, failed {failed}, {todo} to apply yourself", report)
         return 0
     finally:
         db.close()
