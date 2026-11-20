@@ -247,14 +247,15 @@ class LetterWriter:
         return text, problems
 
     # ---------------- the API call ----------------
-    def _call(self, prompt: str, system: str = RULES, schema: dict | None = None, parse=None):
+    def _call(self, prompt: str, system: str = RULES, schema: dict | None = None, parse=None,
+              max_tokens: int = 2048, temperature: float | None = None):
         """One Gemini request. Defaults = the letter paragraphs; the fit check passes its own rules."""
         body = {
             "systemInstruction": {"parts": [{"text": system}]},
             "contents": [{"role": "user", "parts": [{"text": prompt}]}],
             "generationConfig": {
-                "temperature": self.temperature,
-                "maxOutputTokens": 2048,
+                "temperature": self.temperature if temperature is None else temperature,
+                "maxOutputTokens": max_tokens,
                 "responseMimeType": "application/json",
                 "responseSchema": schema or {"type": "OBJECT",
                                              "properties": {"paragraphs": {"type": "ARRAY", "items": {"type": "STRING"}}},
@@ -273,6 +274,9 @@ class LetterWriter:
                 try:
                     r = self.session.post(API_URL.format(model=model), json=body, timeout=90,
                                           headers={"x-goog-api-key": self.api_key})
+                except requests.Timeout:
+                    last_err = f"{model} did not answer in time (busy)"
+                    break                                   # a slow model: try the next one instead of waiting again
                 except requests.RequestException as e:
                     last_err = f"network error ({type(e).__name__})"
                     time.sleep(5 * (attempt + 1))

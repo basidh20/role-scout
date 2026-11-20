@@ -20,9 +20,11 @@ Fully remote internships are never applied to.
 Emails go from your Gmail with the CV attached. ITPro.lk jobs with the site's own
 "Apply now" form are submitted through that form, with "Email me a copy" ticked.
 
-The CV sent depends on the job title (SE / DevOps / QA / BA / General - see the 'cv:' section
-of config/profile.yaml). BA internships are only applied to when the ad mentions computer
-science or IT. If any CV file is missing or broken, nothing is sent.
+The CV sent is the one generateCV.bat made for that job: a copy of the base CV for the job title
+(SE / DevOps / QA / BA / General - see the 'cv:' section of config/profile.yaml) rearranged for the ad.
+A Y job with no generated CV, or an out-of-date one (the ad or the master CV changed), is NOT applied
+to - run generateCV.bat, check the CV, then run this again. BA internships are only applied to when
+the ad mentions computer science or IT. If any CV file is missing or broken, nothing is sent.
 """
 from __future__ import annotations
 
@@ -40,6 +42,7 @@ from agent.emailer import GmailSender, build_message, clean_title, company_name,
 from agent.extras import notify
 from agent.itpro_apply import FormUnavailable, ItproFormSender, save_form_copy
 from agent.cv_picker import CvChoice, CvPicker
+from agent.cv_tailor import tailored_choice
 from agent.matcher import remote_reason
 from agent.models import APPLY_EMAIL, APPLY_LABELS, APPLY_SITE_FORM_OPEN
 from agent.report import _is_closed, wait_until_tracker_closed, write_apply_report, write_tracker
@@ -101,7 +104,10 @@ def run_assist(db, settings, profile, picker, args, stamp) -> int:
             print(f"\n[{n}/{len(rows)}] {job.title} | {job.company} - already applied on {prev['applied_at'][:10]}, skipped.")
             db.set_status(job.key, STATUS_REPOST, f"Same ad you applied to on {prev['applied_at'][:10]} ({prev['key']})")
             continue
-        cv = picker.choose(job)
+        cv, why = tailored_choice(db, job, picker.choose(job))
+        if cv is None:
+            print(f"\n[{n}/{len(rows)}] {job.title} | {job.company} - skipped: {why}. Run generateCV.bat first.")
+            continue
         subject, body = compose(profile, job, letter_for(job).paragraphs)
         pack = assist.save_pack(job, subject, body, cv, stamp)
         outcome = assist.walk_one(n, len(rows), job, body, cv, pack)
@@ -160,7 +166,7 @@ def main() -> int:
         if args.assist:
             return run_assist(db, settings, profile, picker, args, stamp)
         hist = History(db)
-        chosen, remote, blocked, repeats = [], [], [], []
+        chosen, remote, blocked, repeats, needs_cv = [], [], [], [], []
         for row in db.all_rows():
             if row["decision"] != "Y" or row["status"] in (STATUS_APPLIED, STATUS_MANUAL, STATUS_SKIPPED,
                                                            STATUS_SUPERSEDED):
@@ -179,6 +185,12 @@ def main() -> int:
             if cvs[job.key].blocked:
                 blocked.append(job)           # BA internship whose ad does not mention CS / IT
                 continue
+            if row["status"] != STATUS_MANUAL and not _is_closed(job):
+                tailored, why = tailored_choice(db, job, cvs[job.key])
+                if tailored is None:
+                    needs_cv.append((job, why))   # you see every CV before it is sent: generateCV.bat first
+                    continue
+                cvs[job.key] = tailored
             chosen.append((row, job))
         for job, why in remote:
             print(f"  Not applying (fully remote): {clean_title(job.title)} | {job.company} - {why}")
@@ -194,9 +206,15 @@ def main() -> int:
             if not args.preview:
                 db.set_status(job.key, STATUS_REPOST,
                               f"Same ad you applied to on {prev['applied_at'][:10]} ({prev['key']}) - not applied again")
+        for job, why in needs_cv:
+            print(f"  Not applying yet: {clean_title(job.title)} | {job.company} - {why}.")
+        if needs_cv:
+            print(f"  -> Run generateCV.bat to make {'this CV' if len(needs_cv) == 1 else 'these CVs'}, check "
+                  f"{'it' if len(needs_cv) == 1 else 'them'} in cv\\tailored, then run this again.")
         db.commit()
         if not chosen:
-            print("\nNo new jobs marked Y in Internship_Tracker.xlsx. Mark some with Y, save, close Excel and run again.")
+            if not needs_cv:
+                print("\nNo new jobs marked Y in Internship_Tracker.xlsx. Mark some with Y, save, close Excel and run again.")
             return 0
 
         emails = [(r, j) for r, j in chosen if _is_email(j)]
@@ -411,8 +429,8 @@ def main() -> int:
                 record(job, "Not applying - your choice")
             else:
                 record(job, "Apply yourself - open the link",
-                       detail=f"{APPLY_LABELS.get(job.apply_method, '')}. {how} | Use your {cv.kind} CV "
-                              f"(cv\\{cv.kind}) | Letter ready: reports\\apply_yourself\\{pack.name} | Run assist.bat")
+                       detail=f"{APPLY_LABELS.get(job.apply_method, '')}. {how} | Upload the {cv.kind} CV "
+                              f"({cv.path}) | Letter ready: reports\\apply_yourself\\{pack.name} | Run assist.bat")
                 if not args.preview:
                     db.set_status(job.key, STATUS_MANUAL, how)
             db.commit()

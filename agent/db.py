@@ -51,6 +51,16 @@ CREATE TABLE IF NOT EXISTS letters (
     model       TEXT DEFAULT '',
     created     TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS tailored_cvs (
+    key         TEXT PRIMARY KEY,
+    fingerprint TEXT NOT NULL,
+    base_kind   TEXT NOT NULL,
+    pdf_path    TEXT NOT NULL,
+    source      TEXT DEFAULT 'tailored',
+    note        TEXT DEFAULT '',
+    model       TEXT DEFAULT '',
+    created     TEXT NOT NULL
+);
 """
 
 
@@ -166,6 +176,16 @@ class JobDB:
         self.conn.execute(
             "INSERT OR REPLACE INTO letters(key,fingerprint,paragraphs,source,note,model,created) "
             "VALUES (?,?,?,?,?,?,?)", (key, fingerprint, paragraphs, source, note, model, now()))
+
+    # ---------- CVs tailored to each job (generateCV.bat) ----------
+    def get_tailored(self, key: str):
+        return self.conn.execute("SELECT * FROM tailored_cvs WHERE key=?", (key,)).fetchone()
+
+    def save_tailored(self, key: str, fingerprint: str, base_kind: str, pdf_path: str, source: str, note: str,
+                      model: str):
+        self.conn.execute(
+            "INSERT OR REPLACE INTO tailored_cvs(key,fingerprint,base_kind,pdf_path,source,note,model,created) "
+            "VALUES (?,?,?,?,?,?,?,?)", (key, fingerprint, base_kind, pdf_path, source, note, model, now()))
 
     def commit(self):
         self.conn.commit()

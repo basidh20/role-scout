@@ -43,7 +43,7 @@ BORDER = Border(left=THIN, right=THIN, top=THIN, bottom=THIN)
 
 COLUMNS = [  # (header, width)
     ("#", 5), ("Apply? (Y/N)", 11), ("Status", 22), ("Reply", 18), ("Match %", 9), ("Pick %", 8),
-    ("Job title", 42), ("Company", 28), ("Site", 12), ("Role type", 20), ("CV to send", 16),
+    ("Job title", 42), ("Company", 28), ("Site", 12), ("Role type", 20), ("CV to send", 22),
     ("Fit check (Gemini)", 46), ("Your matching skills", 34), ("Other skills they ask for", 26),
     ("Why this Pick %", 32), ("Agent can apply?", 26), ("How to apply", 44),
     ("Closing date", 13), ("Location", 18), ("Posted", 11), ("Job link", 12),
@@ -130,14 +130,29 @@ def _cv_picker():
         return None
 
 
-def _cv_label(picker, job: Job) -> str:
+def _cv_label(picker, job: Job, db=None, row=None) -> str:
     if picker is None:
         return ""
     choice = picker.choose(job)
-    return "Not sent - BA ad has no CS/IT" if choice.blocked else choice.kind
+    if choice.blocked:
+        return "Not sent - BA ad has no CS/IT"
+    if db is None or row is None:
+        return choice.kind
+    try:
+        from .cv_tailor import tailored_state
+        state = tailored_state(db, job, choice.kind)
+    except Exception as e:                # never let this break the tracker
+        log.warning("Tailored CV state not shown: %s", e)
+        return choice.kind
+    if state == "ready":
+        return f"{choice.kind} - tailored CV ready"
+    if row["decision"] == "Y" and row["status"] not in (STATUS_APPLIED, STATUS_SKIPPED, STATUS_REPOST, STATUS_EXPIRED) \
+            and not is_remote(job) and not _is_closed(job):
+        return f"{choice.kind} - CV out of date, run generateCV" if state == "stale" else f"{choice.kind} - run generateCV"
+    return choice.kind
 
 
-def _write_job_sheet(ws, items: list[tuple], with_input: bool, ranker: Ranker | None = None):
+def _write_job_sheet(ws, items: list[tuple], with_input: bool, ranker: Ranker | None = None, db=None):
     picker = _cv_picker()
     for i, (name, width) in enumerate(COLUMNS, start=1):
         ws.cell(row=1, column=i, value=name)
@@ -167,7 +182,7 @@ def _write_job_sheet(ws, items: list[tuple], with_input: bool, ranker: Ranker | 
             "Company": job.company,
             "Site": job.site_name,
             "Role type": job.role,
-            "CV to send": _cv_label(picker, job),
+            "CV to send": _cv_label(picker, job, db, row),
             "Fit check (Gemini)": f"{job.fit} - {job.fit_reason}" if job.fit and job.fit_reason else job.fit,
             "Your matching skills": ", ".join(job.matched_skills + [f"{s}*" for s in job.secondary_matches]),
             "Other skills they ask for": ", ".join(job.other_skills),
@@ -229,7 +244,7 @@ GUIDE = [
     "How to use this tracker",
     "1. Each time you run run_search.bat the agent adds new internships here. New ones are blue and sit at the top.",
     "2. In the yellow 'Apply? (Y/N)' column type Y for jobs you want, N for jobs you don't. Leave it empty to decide later.",
-    "3. Save and close this file, then double-click apply.bat in the Internships folder.",
+    "3. Save and close this file, double-click generateCV.bat and check the CVs it makes, then double-click apply.bat.",
     "4. Jobs where 'Agent can apply?' says Yes get an email from your Gmail with your CV attached,",
     "   or (ITPro.lk) the site's application form is filled for you, with 'Email me a copy' ticked.",
     "   Jobs that need a login, a website form, or a company portal are listed in the application report with their links, for you to apply yourself.",
@@ -246,7 +261,8 @@ GUIDE = [
     "Fit check (Gemini): High / Medium / Low with the strongest match and the biggest gap, from the ad and your CV facts.",
     "Status 'Already applied (repost)': the same ad you already applied to was posted again. It is never sent twice",
     "   (apply.py --allow-reapply overrides this if you really want to apply again).",
-    "CV to send: which CV goes with the application (SE, DevOps, QA, BA or General), decided by the job title.",
+    "CV to send: which base CV the job gets (SE, DevOps, QA, BA or General, by the job title). For Y jobs it also says",
+    "   whether generateCV.bat has made the tailored copy yet - apply.bat only applies once it says 'tailored CV ready'.",
     "   Title has several roles -> SE first, then DevOps, then QA, then BA. AI/ML, data science or no clear role -> General.",
     "   BA internships are only applied to when the ad mentions computer science or IT.",
     "Your matching skills: skills from your CV found in the ad. A * means a skill from your projects (half weight).",
@@ -314,7 +330,7 @@ def write_tracker(db: JobDB, min_score: int) -> Path:
     ws = wb.active
     ws.title = "Internships"
     ranker = make_ranker(db)
-    _write_job_sheet(ws, tracker_rows(db, min_score, ranker), with_input=True, ranker=ranker)
+    _write_job_sheet(ws, tracker_rows(db, min_score, ranker), with_input=True, ranker=ranker, db=db)
     _guide_sheet(wb, "How to use", GUIDE)
     return save_workbook(wb, TRACKER_PATH)
 

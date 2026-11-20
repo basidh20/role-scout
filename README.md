@@ -6,14 +6,16 @@ Finds software (and BA) internships that fit your CV on **topjobs.lk**, **xpress
 
 1. Double-click `run_search.bat`. It updates `Internship_Tracker.xlsx` (new jobs are blue, at the top), saves a snapshot in `reports\search_<date>.xlsx`, and checks Gmail for replies. Takes about 2-3 minutes.
 2. Open `Internship_Tracker.xlsx`, type **Y** (apply) or **N** (skip) in the yellow column, save and close Excel. (If Excel is still open when the agent needs the file, it asks you to save and close it - it no longer makes `Internship_Tracker_<date>.xlsx` copies.)
-3. Optional: double-click `preview_emails.bat` to see exactly what will be sent (copies land in `reports\sent_emails\PREVIEW_*.eml`). Nothing is sent.
-4. Double-click `apply.bat`. It lists what it will do and asks once before sending. Jobs it can't submit itself (login / reCAPTCHA / company portal) are opened for you one by one, with the letter on your clipboard - or later with `assist.bat`.
-5. A report appears in `reports\applications_<date>.xlsx`, and the tracker shows the status (green = applied).
-6. Replies show up in the tracker's **Reply** column. `followup.bat` sends one polite follow-up to email applications with no reply after 10 days (it shows the list and asks first).
+3. Double-click `generateCV.bat`. It makes a CV for each Y job, rearranged for that ad, in `cv\tailored\` and offers to open them. Check them (see **CVs tailored to each job** below). `apply.bat` will not apply to a Y job until its CV has been generated.
+4. Optional: double-click `preview_emails.bat` to see exactly what will be sent (copies land in `reports\sent_emails\PREVIEW_*.eml`). Nothing is sent.
+5. Double-click `apply.bat`. It lists what it will do and asks once before sending. Jobs it can't submit itself (login / reCAPTCHA / company portal) are opened for you one by one, with the letter on your clipboard - or later with `assist.bat`.
+6. A report appears in `reports\applications_<date>.xlsx`, and the tracker shows the status (green = applied).
+7. Replies show up in the tracker's **Reply** column. `followup.bat` sends one polite follow-up to email applications with no reply after 10 days (it shows the list and asks first).
 
 | Double-click | What it does |
 |---|---|
 | `run_search.bat` | New internships + reply check + tracker update |
+| `generateCV.bat` | Makes the tailored CV for each Y job so you can check it (`--regenerate` = fresh versions, `--masters` = print your 5 base CVs) |
 | `preview_emails.bat` | Builds the emails / ITPro forms for your Y jobs, sends nothing |
 | `apply.bat` | Applies to your Y jobs (asks once) |
 | `assist.bat` | Walks you through the jobs you have to apply for yourself |
@@ -62,6 +64,20 @@ There are five CVs, one per folder: `cv\SE`, `cv\DevOps`, `cv\QA`, `cv\BA`, `cv\
 - `apply.bat` checks all five CVs first. If one is missing, empty, not a PDF or over 3 MB, it stops and sends nothing.
 - For jobs you apply to yourself, the application report says which CV to upload.
 - The words used are in the `cv:` section of `config\profile.yaml` if you want to change them.
+
+## CVs tailored to each job (generateCV.bat, Google Gemini)
+
+Each Y job gets its own copy of the right base CV (SE / DevOps / QA / BA / General - chosen by the job title as below), rearranged so what the ad asks for comes first. Example: an ad that stresses Java gets Java first in Programming Languages, the Java project (C&C Mart) moved up, and a Summary that leads with Java and Spring Boot.
+
+- **What changes:** the order of the skill groups, of the skills inside each group, of the projects, of each project's Tech list and of its bullets; and the 3-4 line **Summary** is rewritten for the ad.
+- **What never changes:** the wording of every bullet and skill, dates, education, leadership, certifications, languages, references, your name and contact line. Nothing is added - not a skill, a tool, a number or a duty.
+- **Checks on every new summary** (failing twice means your original summary is kept): only technologies, numbers and facts that are on that CV; no "I/my"; no years of experience; no mention of AI tools, agents, prompts or how it was written; AI/ML only for AI/ML roles (or if your base summary already has it); no copied sentences from the ad; no links/emails/phones; 45-85 words and not longer than your original. If the new summary would push the CV to a second page, the original is kept.
+- **Where they go:** `cv\tailored\<date>_<company>_<title>\Basidh_Nizam_CV.pdf` and `changes.txt` (what moved, the summary before/after, and what the ad wants that is **not** on your CV - worth preparing for the interview). Employers still receive the file as `T_H_Basidh_Nizam_CV.pdf`.
+- **apply.bat / assist.bat only send a generated CV.** A Y job without one - or with an out-of-date one, because the ad text or your master CV changed - is listed as "Not applying yet" and nothing is sent for it. The tracker's **CV to send** column says `tailored CV ready`, `run generateCV` or `CV out of date`.
+- **Ads too short to tailor** (image ads with no OCR text) get your base CV unchanged, marked in `changes.txt`.
+- **What Gemini sees:** the job title, company and ad text (emails, links, phone numbers and hidden instructions removed) and the CV content **without** your contact line and referees. It returns only an order and a summary; the code builds the PDF.
+- **Your base CVs now live in `config\cv_master\<type>.yaml`** - the agent draws every CV from them (same fonts and layout as your PDFs, printed by Edge). When your CV changes, edit that file and run `generateCV.bat --masters` to see all five in `cv\master_preview\` (it warns if one no longer fits on one page). The PDFs in `cv\SE` etc. are kept as your originals.
+- Settings: `cv_tailor:` in `config\settings.yaml` (Gemini Flash models, tried in order).
 
 ## Tailored letters (Google Gemini)
 
@@ -121,7 +137,9 @@ Most topjobs ads are pictures. The agent reads them with Tesseract OCR (`C:\Prog
 | `Internship_Tracker.xlsx` | Your working list (edit the Y/N column only) |
 | `reports\` | One report per search and per apply run, copies of every email and follow-up sent (`sent_emails\`), and letters for jobs you apply to yourself (`apply_yourself\`) |
 | `logs\agent.log` | What happened on each run (check here if something looks wrong) |
-| `data\jobs.db` | The agent's memory: jobs seen, applications, replies, follow-ups |
+| `data\jobs.db` | The agent's memory: jobs seen, applications, replies, follow-ups, generated CVs |
+| `config\cv_master\` | Your 5 base CVs as editable text - every tailored CV is built from these |
+| `cv\tailored\` | One folder per Y job: the CV that will be sent + `changes.txt` |
 
 The code is in a local Git repository (`.git`), so every change can be seen and undone - no more `.bak` copies. `.env`, your CVs, the database, reports and logs are kept out of it (`.gitignore`).
 
