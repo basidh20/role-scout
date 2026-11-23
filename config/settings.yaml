@@ -121,6 +121,7 @@ cv_tailor:
   models: [gemini-3.5-flash-lite, gemini-3.8-flash]
   temperature: 0.2
   attempts_per_job: 2             # write again once if the summary fails a check
+  parallel: 3                     # CVs made at the same time (1 = one after another). Same cost, faster.
 
 # apply.bat deletes generated CV folders (cv\tailored) older than this many days.
 # Folders of jobs with an Interview or Assessment reply are kept. 0 = never delete.

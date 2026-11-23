@@ -24,6 +24,8 @@ import argparse
 import os
 import re
 import sys
+import threading
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 from agent import config, cv_render
@@ -99,17 +101,30 @@ def pick_jobs(db: JobDB, picker: CvPicker, include_assist: bool = False):
     return todo, left_out, assist_waiting
 
 
-def make_cv(tailor: CvTailor, printer, db: JobDB, job, choice, saved, head: str, log) -> Path | None:
-    """Generates, checks and saves one job's CV. Returns the PDF path, or None if it could not be made."""
+def run_tailor(tailor: CvTailor, job, kind: str, log):
+    """The slow part (DeepSeek writes, Gemini checks) - safe to run several at once.
+    Returns (result, '') or (None, why it failed)."""
     try:
-        res = tailor.tailor(job, choice.kind)
+        res = tailor.tailor(job, kind)
     except Exception as e:
         log.exception("CV tailoring failed for %s", job.key)
-        print(f"{head}\n      NOT generated - {e}")
-        return None
+        return None, str(e)
     if res.cv is None:
-        print(f"{head}\n      NOT generated - {res.note}. Try again later.")
+        return None, res.note or "no answer"
+    return res, ""
+
+
+def make_cv(tailor: CvTailor, printer, db: JobDB, job, choice, saved, head: str, log) -> Path | None:
+    """Generates, checks and saves one job's CV. Returns the PDF path, or None if it could not be made."""
+    res, err = run_tailor(tailor, job, choice.kind, log)
+    if res is None:
+        print(f"{head}\n      NOT generated - {err}. Try again later.")
         return None
+    return save_cv(printer, db, job, choice, saved, res, head, log)
+
+
+def save_cv(printer, db: JobDB, job, choice, saved, res, head: str, log) -> Path:
+    """The quick part (PDF + changes.txt + database) - done one at a time."""
     if saved:
         folder = config.ROOT / Path(saved["pdf_path"]).parent
     else:
@@ -226,20 +241,50 @@ def main() -> int:
                   f" | fact-checker: Gemini {tailor.llm.checker.models[0]}")
         else:
             print(f"\nWriter: Gemini ({ds_why}) | fact-checker: Gemini {tailor.llm.checker.models[0]}")
-        print(f"Generating {len(work)} CV(s) (about 30-90 seconds each - the writer thinks first, then the checker reads it)...")
+        workers = max(1, min(int((settings.get("cv_tailor") or {}).get("parallel", 3)), len(work)))
+        print(f"Generating {len(work)} CV(s), {workers} at a time (each takes about 1-3 minutes: the writer "
+              "thinks first, then the checker reads it). They are listed as they finish.")
         made, failed = [], []
-        with cv_render.PdfPrinter(channel) as printer:
-            for n, (row, job, choice, saved) in enumerate(work, 1):
-                head = (f"  [{n}/{len(work)}] {clean_title(job.title)} | {job.company}  ({choice.kind} CV)"
-                        + ("  [apply-yourself list]" if row["status"] == STATUS_MANUAL else ""))
-                pdf = make_cv(tailor, printer, db, job, choice, saved, head, log)
-                if pdf is None:
-                    failed.append(job)
-                    if tailor.stop_reason or "API key" in (tailor.llm.stop_reason or ""):
-                        print("      Stopping - fix the Gemini key in .env first.")
-                        break
+        local = threading.local()
+
+        def worker(job, kind):
+            # each thread has its own writer / checker clients; only this slow part runs in parallel
+            if not hasattr(local, "tailor"):
+                local.tailor = CvTailor(settings, profile)
+            res, err = run_tailor(local.tailor, job, kind, log)
+            key_trouble = bool(local.tailor.stop_reason or "API key" in (local.tailor.llm.stop_reason or ""))
+            return res, err, key_trouble
+
+        done_n, stopping = 0, False
+        with cv_render.PdfPrinter(channel) as printer, ThreadPoolExecutor(max_workers=workers) as pool:
+            futures = {pool.submit(worker, job, choice.kind): (row, job, choice, saved)
+                       for row, job, choice, saved in work}
+            for fut in as_completed(futures):
+                if fut.cancelled():
                     continue
-                made.append(pdf)
+                row, job, choice, saved = futures[fut]
+                done_n += 1
+                head = (f"  [{done_n}/{len(work)}] {clean_title(job.title)} | {job.company}  ({choice.kind} CV)"
+                        + ("  [apply-yourself list]" if row["status"] == STATUS_MANUAL else ""))
+                try:
+                    res, err, key_trouble = fut.result()
+                except Exception as e:                     # should not happen - run_tailor catches errors
+                    res, err, key_trouble = None, str(e), False
+                if res is None:
+                    print(f"{head}\n      NOT generated - {err}. Run generateCV.bat again later.")
+                    failed.append(job)
+                    if key_trouble and not stopping:
+                        stopping = True
+                        print("      Stopping - fix the Gemini key in .env first.")
+                        for f in futures:
+                            f.cancel()                     # jobs not started yet are dropped
+                    continue
+                try:
+                    made.append(save_cv(printer, db, job, choice, saved, res, head, log))
+                except Exception as e:
+                    log.exception("Saving the CV failed for %s", job.key)
+                    print(f"{head}\n      NOT saved - {e}")
+                    failed.append(job)
 
         write_tracker(db, int(settings.get("min_score", 30)))
         print(f"\nDone. {len(made)} CV(s) generated" + (f", {len(failed)} not generated (run again later)" if failed else "")
