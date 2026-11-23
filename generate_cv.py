@@ -1,6 +1,8 @@
 """Makes a CV tailored to each internship you marked Y, so you can check it before apply.bat sends it.
 
-  python generate_cv.py               -> CVs for Y jobs that don't have an up-to-date one yet
+  python generate_cv.py               -> CVs for NEW Y jobs that don't have an up-to-date one yet
+  python generate_cv.py --all         -> also your apply-yourself list (normally assist.bat makes those
+                                         one at a time, only for the jobs you actually go through)
   python generate_cv.py --regenerate  -> make every Y job's CV again (fresh Gemini answer)
   python generate_cv.py --masters     -> print your 5 base CVs from config/cv_master into cv/master_preview
                                          (use after editing a master file, to check it still fits one page)
@@ -63,13 +65,17 @@ def print_masters(settings, open_folder: bool = True) -> int:
     return 1 if bad else 0
 
 
-def pick_jobs(db: JobDB, picker: CvPicker):
-    """Y jobs that apply.bat would act on (plus your apply-yourself list) and the ones left out, with why."""
+def pick_jobs(db: JobDB, picker: CvPicker, include_assist: bool = False):
+    """New Y jobs that apply.bat would act on (plus, with include_assist, your apply-yourself list),
+    the ones left out with why, and how many apply-yourself jobs were not included."""
     hist = History(db)
-    todo, left_out = [], []
+    todo, left_out, assist_waiting = [], [], 0
     for row in db.all_rows():
         if row["decision"] != "Y" or row["status"] in (STATUS_APPLIED, STATUS_SKIPPED, STATUS_SUPERSEDED,
                                                        STATUS_REPOST):
+            continue
+        if row["status"] == STATUS_MANUAL and not include_assist:
+            assist_waiting += 1             # assist.bat makes their CV when you get to them - no tokens spent now
             continue
         job = JobDB.job_of(row)
         prev = hist.previous(job)
@@ -89,7 +95,51 @@ def pick_jobs(db: JobDB, picker: CvPicker):
             continue
         todo.append((row, job, choice))
     todo.sort(key=lambda t: t[0]["status"] == STATUS_MANUAL)     # new Y jobs first, then your apply-yourself list
-    return todo, left_out
+    return todo, left_out, assist_waiting
+
+
+def make_cv(tailor: CvTailor, printer, db: JobDB, job, choice, saved, head: str, log) -> Path | None:
+    """Generates, checks and saves one job's CV. Returns the PDF path, or None if it could not be made."""
+    try:
+        res = tailor.tailor(job, choice.kind)
+    except Exception as e:
+        log.exception("CV tailoring failed for %s", job.key)
+        print(f"{head}\n      NOT generated - {e}")
+        return None
+    if res.cv is None:
+        print(f"{head}\n      NOT generated - {res.note}. Try again later.")
+        return None
+    folder = (config.ROOT / Path(saved["pdf_path"]).parent) if saved else folder_for(job)
+    pdf = folder / CV_FILE_NAME
+    pages = printer.print(cv_render.to_html(res.cv), pdf)
+    if pages > 1 and res.summary_after != res.summary_before:
+        # the new summary made it spill over: keep the original summary
+        for sec in res.cv["sections"]:
+            if sec["type"] == "summary":
+                sec["text"] = res.summary_before
+        res.summary_after = res.summary_before
+        res.changes = [c for c in res.changes if not c.startswith("Summary")]
+        res.note = "; ".join(x for x in [res.note, "Kept your original summary - the new one made the "
+                                         "CV two pages"] if x)
+        pages = printer.print(cv_render.to_html(res.cv), pdf)
+    if pages > 1:
+        res.note = "; ".join(x for x in [res.note, f"WARNING: this CV is {pages} pages - check it"] if x)
+    (folder / "changes.txt").write_text(changes_text(job, choice.kind, res, pdf), encoding="utf-8")
+    rel = pdf.relative_to(config.ROOT)
+    db.save_tailored(job.key, fingerprint(job, choice.kind), choice.kind, str(rel), res.source, res.note, res.model)
+    db.commit()
+    tag = "tailored" if res.source == "tailored" else "base CV (ad too short to tailor)"
+    print(f"{head}\n      {tag} -> {rel.parent}")
+    if res.priorities:
+        print(f"      ad stresses: {', '.join(res.priorities[:5])}")
+    if res.missing:
+        print(f"      not on your CV: {', '.join(res.missing[:5])}")
+    if res.check_note:
+        print(f"      {res.check_note}")
+    if res.note:
+        print(f"      note: {res.note}")
+    log.info("CV for %s: %s (%s, %s)", job.key, rel, res.source, res.model)
+    return pdf
 
 
 def main() -> int:
@@ -97,6 +147,7 @@ def main() -> int:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     ap = argparse.ArgumentParser()
     ap.add_argument("--regenerate", action="store_true", help="make every Y job's CV again")
+    ap.add_argument("--all", action="store_true", help="also make CVs for your apply-yourself list")
     ap.add_argument("--masters", action="store_true", help="print the base CVs from config/cv_master")
     ap.add_argument("--no-open", action="store_true", help="don't offer to open the CVs at the end")
     args = ap.parse_args()
@@ -124,9 +175,12 @@ def main() -> int:
         sync_decisions(db, log)
         reconcile(db, log)
         db.commit()
-        todo, left_out = pick_jobs(db, picker)
+        todo, left_out, assist_waiting = pick_jobs(db, picker, include_assist=args.all)
         for job, why in left_out:
             print(f"  Left out: {clean_title(job.title)} | {job.company} - {why}")
+        if assist_waiting:
+            print(f"  ({assist_waiting} job(s) on your apply-yourself list are not included - assist.bat offers to make "
+                  "each one's CV when you get to it, or run generateCV.bat --all)")
         if not todo:
             print("\nNo jobs marked Y that still need applying. Mark some with Y in Internship_Tracker.xlsx, "
                   "save, close Excel and run again.")
@@ -169,52 +223,14 @@ def main() -> int:
             for n, (row, job, choice, saved) in enumerate(work, 1):
                 head = (f"  [{n}/{len(work)}] {clean_title(job.title)} | {job.company}  ({choice.kind} CV)"
                         + ("  [apply-yourself list]" if row["status"] == STATUS_MANUAL else ""))
-                try:
-                    res = tailor.tailor(job, choice.kind)
-                except Exception as e:
-                    log.exception("CV tailoring failed for %s", job.key)
-                    print(f"{head}\n      NOT generated - {e}")
+                pdf = make_cv(tailor, printer, db, job, choice, saved, head, log)
+                if pdf is None:
                     failed.append(job)
-                    continue
-                if res.cv is None:
-                    print(f"{head}\n      NOT generated - {res.note}. Run generateCV.bat again later.")
-                    failed.append(job)
-                    if "API key" in res.note:
+                    if tailor.stop_reason or "API key" in (tailor.llm.stop_reason or ""):
                         print("      Stopping - fix the Gemini key in .env first.")
                         break
                     continue
-                folder = (config.ROOT / Path(saved["pdf_path"]).parent) if saved else folder_for(job)
-                pdf = folder / CV_FILE_NAME
-                pages = printer.print(cv_render.to_html(res.cv), pdf)
-                if pages > 1 and res.summary_after != res.summary_before:
-                    # the new summary made it spill over: keep the original summary
-                    for sec in res.cv["sections"]:
-                        if sec["type"] == "summary":
-                            sec["text"] = res.summary_before
-                    res.summary_after = res.summary_before
-                    res.changes = [c for c in res.changes if not c.startswith("Summary")]
-                    res.note = "; ".join(x for x in [res.note, "Kept your original summary - the new one made the "
-                                                     "CV two pages"] if x)
-                    pages = printer.print(cv_render.to_html(res.cv), pdf)
-                if pages > 1:
-                    res.note = "; ".join(x for x in [res.note, f"WARNING: this CV is {pages} pages - check it"] if x)
-                (folder / "changes.txt").write_text(changes_text(job, choice.kind, res, pdf), encoding="utf-8")
-                rel = pdf.relative_to(config.ROOT)
-                db.save_tailored(job.key, fingerprint(job, choice.kind), choice.kind, str(rel), res.source,
-                                 res.note, res.model)
-                db.commit()
                 made.append(pdf)
-                tag = "tailored" if res.source == "tailored" else "base CV (ad too short to tailor)"
-                print(f"{head}\n      {tag} -> {rel.parent}")
-                if res.priorities:
-                    print(f"      ad stresses: {', '.join(res.priorities[:5])}")
-                if res.missing:
-                    print(f"      not on your CV: {', '.join(res.missing[:5])}")
-                if res.check_note:
-                    print(f"      {res.check_note}")
-                if res.note:
-                    print(f"      note: {res.note}")
-                log.info("CV for %s: %s (%s, %s)", job.key, rel, res.source, res.model)
 
         write_tracker(db, int(settings.get("min_score", 30)))
         print(f"\nDone. {len(made)} CV(s) generated" + (f", {len(failed)} not generated (run again later)" if failed else "")

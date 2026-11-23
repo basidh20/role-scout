@@ -148,6 +148,8 @@ def _cv_label(picker, job: Job, db=None, row=None) -> str:
         return f"{choice.kind} - tailored CV ready"
     if row["decision"] == "Y" and row["status"] not in (STATUS_APPLIED, STATUS_SKIPPED, STATUS_REPOST, STATUS_EXPIRED) \
             and not is_remote(job) and not _is_closed(job):
+        if row["status"] == STATUS_MANUAL:
+            return f"{choice.kind} - assist.bat makes the CV"
         return f"{choice.kind} - CV out of date, run generateCV" if state == "stale" else f"{choice.kind} - run generateCV"
     return choice.kind
 

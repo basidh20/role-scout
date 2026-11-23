@@ -15,6 +15,7 @@ Finds software (and BA) internships that fit your CV on **topjobs.lk**, **xpress
 | Double-click | What it does |
 |---|---|
 | `run_search.bat` | New internships + reply check + tracker update |
+| `test_writers.bat` | Test run of the writer + fact-checker on 10 real ads; sends and changes nothing (report in `reports\writer_test_*.txt`) |
 | `generateCV.bat` | Makes the tailored CV for each Y job so you can check it (`--regenerate` = fresh versions, `--masters` = print your 5 base CVs) |
 | `preview_emails.bat` | Builds the emails / ITPro forms for your Y jobs, sends nothing |
 | `apply.bat` | Applies to your Y jobs (asks once) |
@@ -86,6 +87,7 @@ Each Y job gets its own copy of the right base CV (SE / DevOps / QA / BA / Gener
 - **What never changes:** the wording of every bullet and skill, dates, education, leadership, certifications, languages, references, your name and contact line. Nothing is added - not a skill, a tool, a number or a duty.
 - **Checks on every new summary** (failing twice means your original summary is kept): only technologies, numbers and facts that are on that CV; no "I/my"; no years of experience; no mention of AI tools, agents, prompts or how it was written; AI/ML only for AI/ML roles (or if your base summary already has it); no copied sentences from the ad; no links/emails/phones; 45-85 words and not longer than your original. If the new summary would push the CV to a second page, the original is kept.
 - **Where they go:** `cv\tailored\<date>_<company>_<title>\Basidh_Nizam_CV.pdf` and `changes.txt` (what moved, the summary before/after, and what the ad wants that is **not** on your CV - worth preparing for the interview). Employers still receive the file as `Basidh_Nizam_CV.pdf`.
+- **Only NEW Y jobs get a CV from generateCV.bat.** Jobs already on your apply-yourself list are skipped, so no DeepSeek tokens go on old jobs. When you run `assist.bat` and reach one of them without an up-to-date CV, it asks: **Y** = make it now (1-3 minutes), **N** = not applying, Enter = skip for now. `generateCV.bat --all` still makes them all at once if you ever want that.
 - **apply.bat / assist.bat only send a generated CV.** A Y job without one - or with an out-of-date one, because the ad text or your master CV changed - is listed as "Not applying yet" and nothing is sent for it. The tracker's **CV to send** column says `tailored CV ready`, `run generateCV` or `CV out of date`.
 - **Ads too short to tailor** (image ads with no OCR text) get your base CV unchanged, marked in `changes.txt`.
 - **What Gemini sees:** the job title, company and ad text (emails, links, phone numbers and hidden instructions removed) and the CV content **without** your contact line and referees. It returns only an order and a summary; the code builds the PDF.

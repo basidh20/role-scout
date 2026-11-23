@@ -76,8 +76,10 @@ def make_letter_for(db, writer, rewrite: bool):
     return letter_for
 
 
-def run_assist(db, settings, profile, picker, args, stamp) -> int:
+def run_assist(db, settings, profile, picker, args, stamp, log=None) -> int:
     """assist.bat: the jobs waiting for you to apply yourself, one by one."""
+    import logging
+    log = log or logging.getLogger("apply")
     hist = History(db)
     rows = [(r, JobDB.job_of(r)) for r in db.all_rows() if r["status"] == STATUS_MANUAL]
     closed = [j for _, j in rows if _is_closed(j)]
@@ -98,16 +100,49 @@ def run_assist(db, settings, profile, picker, args, stamp) -> int:
         return 0
     writer = LetterWriter(settings, profile)
     letter_for = make_letter_for(db, writer, args.rewrite)
+    tailor = None
     for n, (row, job) in enumerate(rows, 1):
         prev = hist.previous(job)
         if prev:
             print(f"\n[{n}/{len(rows)}] {job.title} | {job.company} - already applied on {prev['applied_at'][:10]}, skipped.")
             db.set_status(job.key, STATUS_REPOST, f"Same ad you applied to on {prev['applied_at'][:10]} ({prev['key']})")
             continue
-        cv, why = tailored_choice(db, job, picker.choose(job))
-        if cv is None:
-            print(f"\n[{n}/{len(rows)}] {job.title} | {job.company} - skipped: {why}. Run generateCV.bat first.")
+        base = picker.choose(job)
+        cv, why = tailored_choice(db, job, base)
+        if cv is None and remote_reason(job):
+            print(f"\n[{n}/{len(rows)}] {job.title} | {job.company} - fully remote, skipped (no CV made).")
             continue
+        if cv is None:
+            # CVs for this list are made only when you get here, so no tokens go on jobs you skip
+            print(f"\n[{n}/{len(rows)}] {job.title} | {job.company}")
+            print(f"   No up-to-date CV for this job ({why}).")
+            ans = assist.ask("   Type Y to make it now (1-3 minutes, uses DeepSeek), N if you won't apply, "
+                             "Q to stop, or press Enter to skip for now: ")
+            ans = (ans or "").strip().upper()
+            if ans == "Q":
+                break
+            if ans == "N":
+                db.set_decision(job.key, "N")
+                db.set_status(job.key, STATUS_SKIPPED, "You chose not to apply")
+                db.commit()
+                continue
+            if ans != "Y":
+                continue
+            from agent import cv_render
+            from agent.cv_tailor import CvTailor
+            from generate_cv import make_cv
+            tailor = tailor or CvTailor(settings, profile)
+            ok, why = tailor.ready()
+            if not ok:
+                print(f"   Cannot make the CV: {why}.")
+                continue
+            with cv_render.PdfPrinter((settings.get("browser") or {}).get("channel", "msedge")) as printer:
+                pdf = make_cv(tailor, printer, db, job, base, db.get_tailored(job.key), "   CV:", log)
+            cv, why = tailored_choice(db, job, base)
+            if cv is None:
+                print(f"   Skipped: {why}.")
+                continue
+            print(f"   Check it before you upload it: {cv.path} (and changes.txt next to it)")
         subject, body = compose(profile, job, letter_for(job).paragraphs)
         pack = assist.save_pack(job, subject, body, cv, stamp)
         outcome = assist.walk_one(n, len(rows), job, body, cv, pack)
@@ -164,7 +199,7 @@ def main() -> int:
         sync_decisions(db, log)
         reconcile(db, log)                       # reposts of jobs you applied to / duplicate ads
         if args.assist:
-            return run_assist(db, settings, profile, picker, args, stamp)
+            return run_assist(db, settings, profile, picker, args, stamp, log)
         if not args.preview:                      # apply.bat: tidy up generated CVs older than a month
             keep_days = int(settings.get("tailored_cv_keep_days", 30))
             gone, kept = cleanup_old(db, keep_days)
