@@ -20,7 +20,8 @@ _COMPANY_NOISE = re.compile(r"\((pvt|private)\)|\b(pvt|private|ltd|limited|plc|p
 
 def clean_title(title: str) -> str:
     """Drops location tails like ' | Colombo 03' from board titles."""
-    return re.sub(r"\s*\|\s*.*$", "", title or "").strip() or (title or "")
+    title = re.sub(r"\s[?\ufffd]\s", " - ", title or "")      # a dash the job site lost ("Intern ? Information Technology")
+    return re.sub(r"\s*\|\s*.*$", "", title).strip() or title
 
 
 def norm_company(name: str) -> str:

@@ -51,7 +51,8 @@ def _skills_sentence(profile: dict, job: Job) -> str:
 
 def clean_title(title: str) -> str:
     """Drops location tails like ' | Colombo 03' from board titles."""
-    return re.sub(r"\s*\|\s*.*$", "", title or "").strip() or title
+    title = re.sub(r"\s[?\ufffd]\s", " - ", title or "")      # a dash the job site lost ("Intern ? Information Technology")
+    return re.sub(r"\s*\|\s*.*$", "", title).strip() or title
 
 
 def company_name(job: Job) -> str:

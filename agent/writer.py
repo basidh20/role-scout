@@ -255,9 +255,11 @@ class LetterWriter:
             problems.append("contains emojis or symbols")
         if URL_RE.search(text) or EMAIL_RE.search(text) or PHONE_RE.search(text):
             problems.append("contains a link, email address or phone number")
-        tech_scan = re.sub(r"\b\w+-nodes?\b", " ", scan)       # "four-node" is not Node.js
+        tech_scan = re.sub(r"\b\w+-nodes?\b|\bnodes?\s+(failures?|clusters?|recovery)\b", " ", scan,
+                           flags=re.I)                    # "four-node", "node failure" are not Node.js
+        facts_scan = re.sub(r"\b\w+-nodes?\b|\bnodes?\s+(failures?|clusters?|recovery)\b", " ", facts or "", flags=re.I)
         for name, regs in self.not_on_cv.items():
-            if facts and any(r.search(facts) for r in regs):
+            if facts_scan and any(r.search(facts_scan) for r in regs):
                 continue                                   # it is on the CV version this job gets
             if any(r.search(tech_scan) for r in regs):
                 problems.append(f"names {name}, which is not on the CV")

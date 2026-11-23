@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -109,7 +110,15 @@ def make_cv(tailor: CvTailor, printer, db: JobDB, job, choice, saved, head: str,
     if res.cv is None:
         print(f"{head}\n      NOT generated - {res.note}. Try again later.")
         return None
-    folder = (config.ROOT / Path(saved["pdf_path"]).parent) if saved else folder_for(job)
+    if saved:
+        folder = config.ROOT / Path(saved["pdf_path"]).parent
+    else:
+        folder = folder_for(job)
+        # two different ads with the same company + title on the same day must not share (overwrite) a folder
+        owner = db.conn.execute("SELECT key FROM tailored_cvs WHERE pdf_path LIKE ?",
+                                (f"%{folder.name}%",)).fetchone()
+        if owner and owner["key"] != job.key:
+            folder = folder.with_name(f"{folder.name}_{re.sub(r'[^A-Za-z0-9]+', '', job.key.split(':')[-1])}")
     pdf = folder / CV_FILE_NAME
     pages = printer.print(cv_render.to_html(res.cv), pdf)
     if pages > 1 and res.summary_after != res.summary_before:

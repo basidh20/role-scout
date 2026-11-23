@@ -137,7 +137,7 @@ def run_assist(db, settings, profile, picker, args, stamp, log=None) -> int:
                 print(f"   Cannot make the CV: {why}.")
                 continue
             with cv_render.PdfPrinter((settings.get("browser") or {}).get("channel", "msedge")) as printer:
-                pdf = make_cv(tailor, printer, db, job, base, db.get_tailored(job.key), "   CV:", log)
+                make_cv(tailor, printer, db, job, base, db.get_tailored(job.key), "   CV:", log)
             cv, why = tailored_choice(db, job, base)
             if cv is None:
                 print(f"   Skipped: {why}.")
