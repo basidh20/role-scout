@@ -50,7 +50,7 @@ WHAT TO RETURN
 3. skill_item_order: one entry per skill group with ALL of that group's item ids, most relevant to the ad first. Items never move to another group.
 4. project_order: every project id, most relevant to the ad first. When two projects are about equally relevant, keep the more substantial one first.
 5. project_details: one entry per project with ALL its tech ids and ALL its bullet ids, most relevant to the ad first.
-6. summary: the Summary rewritten for this ad, 3 or 4 sentences, between 45 and 85 words and at most {max_chars} characters. First sentence: "Computer Science undergraduate at SLIIT seeking a/an <type> internship." where <type> is the field of the role in the ad (for example "Software Engineering", "Quality Assurance", "Full-Stack Development") and never contains the word Intern. Then lead with the CV skills and experience that best match the ad.
+6. summary: the Summary rewritten for this ad, 3 or 4 sentences, between 45 and 85 words and at most {max_chars} characters. First sentence: "Computer Science undergraduate at SLIIT seeking a/an <type> internship." where <type> is the field named in the JOB TITLE (for example "Software Engineer Intern" -> "Software Engineering", "QA Intern" -> "Quality Assurance", "Full Stack Developer Intern" -> "Full-Stack Development") and never contains the word Intern. Then lead with the CV skills and experience that best match the ad.
 7. missing: up to 6 short names of things the ad asks for that are NOT on the CV (empty list if none).
 
 HARD RULES
@@ -133,6 +133,7 @@ COMMON_WORDS = {
     "frontend", "front-end", "web", "mobile", "cloud", "data", "team", "teams", "projects", "project",
     "university", "student", "bsc", "hons", "sri", "lanka", "institute", "information", "technology",
     "it", "qa", "ba", "se", "ui", "ux", "api", "apis",
+    "artificial", "intelligence", "machine", "learning",     # AI/ML wording is governed by its own rule
 }
 
 
@@ -433,7 +434,8 @@ class CvTailor:
             plan, model = answer, answer_model      # keep the newest order even if its summary is rejected
             summary, problems = self.check_summary(plan.get("summary", ""), data, base_summary, job, ad_text)
             if not problems:
-                verdict = self.llm.checker.check(summary, facts, ad_text, terms)
+                verdict = self.llm.checker.check(summary, facts, ad_text, terms,
+                                                 ignore=[job.title, clean_title(job.title), job.company])
                 if not verdict.checked:
                     unchecked = verdict.note
                     if self.llm.checker.if_unavailable == "use_unchecked":
