@@ -342,6 +342,9 @@ class CvTailor:
             groups = skills["groups"]
             gids = list(ids["groups"].keys())
             order = _repair_order(plan.get("skill_group_order"), gids, "Skill groups", notes)
+            # a separate "Soft Skills" line always stays last, below the technical skills
+            order = [g for g in order if groups[ids["groups"][g]]["name"] != "Soft Skills"] + \
+                    [g for g in order if groups[ids["groups"][g]]["name"] == "Soft Skills"]
             item_plan = {str(e.get("group")): e.get("items") for e in (plan.get("skill_item_order") or [])
                          if isinstance(e, dict)}
             new_groups = []
