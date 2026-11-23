@@ -43,14 +43,14 @@ BORDER = Border(left=THIN, right=THIN, top=THIN, bottom=THIN)
 
 COLUMNS = [  # (header, width)
     ("#", 5), ("Apply? (Y/N)", 11), ("Status", 22), ("Reply", 18), ("Match %", 9), ("Pick %", 8),
-    ("Job title", 42), ("Company", 28), ("Site", 12), ("Role type", 20), ("CV to send", 22),
+    ("Job title", 42), ("Company", 28), ("Site", 12), ("Role type", 20), ("CV to send", 22), ("Generated CV", 40),
     ("Fit check (Gemini)", 46), ("Your matching skills", 34), ("Other skills they ask for", 26),
     ("Why this Pick %", 32), ("Agent can apply?", 26), ("How to apply", 44),
     ("Closing date", 13), ("Location", 18), ("Posted", 11), ("Job link", 12),
     ("Notes", 46), ("First found", 16), ("Key", 18),
 ]
 COL = {name: i + 1 for i, (name, _) in enumerate(COLUMNS)}
-WRAP_COLS = ("Job title", "CV to send", "Your matching skills", "Other skills they ask for", "How to apply",
+WRAP_COLS = ("Job title", "CV to send", "Generated CV", "Your matching skills", "Other skills they ask for", "How to apply",
              "Notes", "Agent can apply?", "Fit check (Gemini)", "Why this Pick %", "Reply", "Status")
 STATUS_ORDER = {STATUS_NEW: 0, STATUS_SEEN: 1, STATUS_FAILED: 2, STATUS_MANUAL: 3,
                 STATUS_APPLIED: 4, STATUS_SKIPPED: 5, STATUS_REPOST: 6}
@@ -154,6 +154,29 @@ def _cv_label(picker, job: Job, db=None, row=None) -> str:
     return choice.kind
 
 
+def _generated_cv(db, job: Job, picker) -> tuple[str, str]:
+    """(text shown, link) for the CV generateCV.bat made for this job - ('', '') when there is none."""
+    if db is None:
+        return "", ""
+    try:
+        row = db.get_tailored(job.key)
+        if not row:
+            return "", ""
+        rel = Path(str(row["pdf_path"]).replace("\\", "/"))
+        pdf = TRACKER_PATH.parent / rel
+        if not pdf.exists():
+            return "", ""
+        state = ""
+        if picker is not None:
+            from .cv_tailor import tailored_state
+            if tailored_state(db, job, picker.choose(job).kind) != "ready":
+                state = "  (out of date - run generateCV)"
+        return str(rel.parent).replace("/", "\\") + state, rel.as_posix()
+    except Exception as e:                  # never let this break the tracker
+        log.warning("Generated CV location not shown: %s", e)
+        return "", ""
+
+
 def _write_job_sheet(ws, items: list[tuple], with_input: bool, ranker: Ranker | None = None, db=None):
     picker = _cv_picker()
     for i, (name, width) in enumerate(COLUMNS, start=1):
@@ -185,6 +208,7 @@ def _write_job_sheet(ws, items: list[tuple], with_input: bool, ranker: Ranker | 
             "Site": job.site_name,
             "Role type": job.role,
             "CV to send": _cv_label(picker, job, db, row),
+            "Generated CV": "",
             "Fit check (Gemini)": f"{job.fit} - {job.fit_reason}" if job.fit and job.fit_reason else job.fit,
             "Your matching skills": ", ".join(job.matched_skills + [f"{s}*" for s in job.secondary_matches]),
             "Other skills they ask for": ", ".join(job.other_skills),
@@ -207,6 +231,11 @@ def _write_job_sheet(ws, items: list[tuple], with_input: bool, ranker: Ranker | 
         link = ws.cell(row=r, column=COL["Job link"])
         link.hyperlink = job.url
         link.font = link_font
+        cv_text, cv_link = _generated_cv(db, job, picker)
+        if cv_text:
+            gen = ws.cell(row=r, column=COL["Generated CV"], value=cv_text)
+            gen.hyperlink = cv_link                     # relative to the tracker, so it still works if the folder moves
+            gen.font = link_font
         fill = STATUS_FILLS.get(status)
         if fill:
             for c in range(1, len(COLUMNS) + 1):
@@ -265,6 +294,7 @@ GUIDE = [
     "   (apply.py --allow-reapply overrides this if you really want to apply again).",
     "CV to send: which base CV the job gets (SE, DevOps, QA, BA or General, by the job title). For Y jobs it also says",
     "   whether generateCV.bat has made the tailored copy yet - apply.bat only applies once it says 'tailored CV ready'.",
+    "Generated CV: where the CV made for that job is saved (cv\\tailored\\...). Click it to open the PDF; changes.txt is in the same folder.",
     "   Title has several roles -> SE first, then DevOps, then QA, then BA. AI/ML, data science or no clear role -> General.",
     "   BA internships are only applied to when the ad mentions computer science or IT.",
     "Your matching skills: skills from your CV found in the ad. A * means a skill from your projects (half weight).",
