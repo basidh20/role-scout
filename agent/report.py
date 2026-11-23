@@ -159,10 +159,10 @@ def _generated_cv(db, job: Job, picker, row=None) -> tuple[str, str]:
     if db is None:
         return "", ""
     try:
-        row = db.get_tailored(job.key)
-        if not row:
+        saved = db.get_tailored(job.key)
+        if not saved:
             return "", ""
-        rel = Path(str(row["pdf_path"]).replace("\\", "/"))
+        rel = Path(str(saved["pdf_path"]).replace("\\", "/"))
         pdf = TRACKER_PATH.parent / rel
         if not pdf.exists():
             return "", ""
