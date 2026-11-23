@@ -27,6 +27,16 @@ URL_RE = re.compile(r"(https?://|www\.)\S+", re.I)
 IT_ACRONYM_RE = re.compile(r"\bIT\b")          # case-sensitive on purpose ("it" is a normal word)
 
 
+def send_name(profile: dict, suffix: str = ".pdf") -> str:
+    """The file name employers see for every CV (profile.yaml -> cv: send_as)."""
+    name = str((profile.get("cv") or {}).get("send_as") or "").strip()
+    if not name:
+        name = f"{profile['name'].replace('.', '').replace(' ', '_')}_CV{suffix}"
+    if not name.lower().endswith(suffix.lower()):
+        name = re.sub(r"\.[A-Za-z0-9]+$", "", name) + suffix
+    return re.sub(r'[\\/:*?"<>|]+', "_", name)
+
+
 @dataclass
 class CvChoice:
     kind: str            # SE / DevOps / QA / BA / General

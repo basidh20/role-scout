@@ -101,7 +101,8 @@ def build_message(profile: dict, job: Job, subject: str, body: str, bcc_self: bo
         raise FileNotFoundError(f"CV not found at {cv}")
     ctype, _ = mimetypes.guess_type(cv.name)
     maintype, subtype = (ctype or "application/pdf").split("/", 1)
-    nice_name = f"{profile['name'].replace('.', '').replace(' ', '_')}_CV{cv.suffix}"
+    from .cv_picker import send_name
+    nice_name = send_name(profile, cv.suffix)
     msg.add_attachment(cv.read_bytes(), maintype=maintype, subtype=subtype, filename=nice_name)
     return msg
 

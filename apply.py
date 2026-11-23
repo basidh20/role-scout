@@ -42,7 +42,7 @@ from agent.emailer import GmailSender, build_message, clean_title, company_name,
 from agent.extras import notify
 from agent.itpro_apply import FormUnavailable, ItproFormSender, save_form_copy
 from agent.cv_picker import CvChoice, CvPicker
-from agent.cv_tailor import tailored_choice
+from agent.cv_tailor import cleanup_old, tailored_choice
 from agent.matcher import remote_reason
 from agent.models import APPLY_EMAIL, APPLY_LABELS, APPLY_SITE_FORM_OPEN
 from agent.report import _is_closed, wait_until_tracker_closed, write_apply_report, write_tracker
@@ -165,6 +165,14 @@ def main() -> int:
         reconcile(db, log)                       # reposts of jobs you applied to / duplicate ads
         if args.assist:
             return run_assist(db, settings, profile, picker, args, stamp)
+        if not args.preview:                      # apply.bat: tidy up generated CVs older than a month
+            keep_days = int(settings.get("tailored_cv_keep_days", 30))
+            gone, kept = cleanup_old(db, keep_days)
+            if gone:
+                print(f"Deleted {len(gone)} generated CV folder(s) older than {keep_days} days from cv\\tailored.")
+                log.info("Deleted old CV folders: %s", ", ".join(gone))
+            if kept:
+                print(f"Kept {len(kept)} old CV folder(s) because those jobs replied with an interview/assessment.")
         hist = History(db)
         chosen, remote, blocked, repeats, needs_cv = [], [], [], [], []
         for row in db.all_rows():

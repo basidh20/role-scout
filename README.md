@@ -60,24 +60,38 @@ There are five CVs, one per folder: `cv\SE`, `cv\DevOps`, `cv\QA`, `cv\BA`, `cv\
 
 - **Several roles in one title:** SE first, then DevOps, then QA, then BA ("AI / Software Engineer Intern" gets SE, "QA / DevOps Intern" gets DevOps).
 - A bare "software" or "web" only counts for SE when no DevOps/QA/BA word is there, so "Software QA Intern" gets QA.
-- The employer always receives the file as `T_H_Basidh_Nizam_CV.pdf`, whichever version is sent.
+- The employer always receives the file as `Basidh_Nizam_CV.pdf`, whichever version is sent.
 - `apply.bat` checks all five CVs first. If one is missing, empty, not a PDF or over 3 MB, it stops and sends nothing.
 - For jobs you apply to yourself, the application report says which CV to upload.
 - The words used are in the `cv:` section of `config\profile.yaml` if you want to change them.
 
-## CVs tailored to each job (generateCV.bat, Google Gemini)
+## Who writes and who checks (DeepSeek + Gemini)
+
+Every CV summary and every letter is **written by DeepSeek V4 Pro** and **fact-checked by Gemini Flash-Lite** (a different company's model, free).
+
+- **The check:** the text is split into sentences. For each one Gemini must copy, word for word, the line on your CV that backs it up. Then the code itself confirms that quote really is on your CV. A sentence fails if it has no real quote, if Gemini says a detail isn't on your CV, or if it says "no claim" but contains skills, numbers or experience words.
+- **When a check fails:** DeepSeek writes it again once, told exactly which sentence failed. If it fails again, your original summary / the standard letter is used. Nothing unchecked is ever sent.
+- **If DeepSeek can't be used** (no key, balance empty, down): Gemini writes instead, and it is still checked. The output says so.
+- **If the checker can't run** (Gemini busy): your original summary / the standard letter is used (`checker: if_unavailable: fallback` in settings; `use_unchecked` keeps the new text marked NOT CHECKED).
+- **Where you see it:** `changes.txt` ("Fact check: ... all 4 sentences backed by your CV"), the generateCV window, and the apply report's Details column ("Written by DeepSeek ..., checked by gemini-3.5-flash-lite").
+- **What DeepSeek sees:** the same as Gemini - the job ad and your CV content / facts sheet, never your phone, email, links or referees.
+- **Cost:** DeepSeek is prepaid - you top up a balance and it stops (error 402) when the balance runs out, so you can never be charged more than you put in. generateCV shows the balance at the start. Settings: `creator:` and `checker:` in `config\settings.yaml`.
+- **Limits:** the code proves every quote is real, but whether a quote truly backs a sentence is still the checker's judgement - read `changes.txt` before applying.
+
+## CVs tailored to each job (generateCV.bat)
 
 Each Y job gets its own copy of the right base CV (SE / DevOps / QA / BA / General - chosen by the job title as below), rearranged so what the ad asks for comes first. Example: an ad that stresses Java gets Java first in Programming Languages, the Java project (C&C Mart) moved up, and a Summary that leads with Java and Spring Boot.
 
 - **What changes:** the order of the skill groups, of the skills inside each group, of the projects, of each project's Tech list and of its bullets; and the 3-4 line **Summary** is rewritten for the ad.
 - **What never changes:** the wording of every bullet and skill, dates, education, leadership, certifications, languages, references, your name and contact line. Nothing is added - not a skill, a tool, a number or a duty.
 - **Checks on every new summary** (failing twice means your original summary is kept): only technologies, numbers and facts that are on that CV; no "I/my"; no years of experience; no mention of AI tools, agents, prompts or how it was written; AI/ML only for AI/ML roles (or if your base summary already has it); no copied sentences from the ad; no links/emails/phones; 45-85 words and not longer than your original. If the new summary would push the CV to a second page, the original is kept.
-- **Where they go:** `cv\tailored\<date>_<company>_<title>\Basidh_Nizam_CV.pdf` and `changes.txt` (what moved, the summary before/after, and what the ad wants that is **not** on your CV - worth preparing for the interview). Employers still receive the file as `T_H_Basidh_Nizam_CV.pdf`.
+- **Where they go:** `cv\tailored\<date>_<company>_<title>\Basidh_Nizam_CV.pdf` and `changes.txt` (what moved, the summary before/after, and what the ad wants that is **not** on your CV - worth preparing for the interview). Employers still receive the file as `Basidh_Nizam_CV.pdf`.
 - **apply.bat / assist.bat only send a generated CV.** A Y job without one - or with an out-of-date one, because the ad text or your master CV changed - is listed as "Not applying yet" and nothing is sent for it. The tracker's **CV to send** column says `tailored CV ready`, `run generateCV` or `CV out of date`.
 - **Ads too short to tailor** (image ads with no OCR text) get your base CV unchanged, marked in `changes.txt`.
 - **What Gemini sees:** the job title, company and ad text (emails, links, phone numbers and hidden instructions removed) and the CV content **without** your contact line and referees. It returns only an order and a summary; the code builds the PDF.
 - **Your base CVs now live in `config\cv_master\<type>.yaml`** - the agent draws every CV from them (same fonts and layout as your PDFs, printed by Edge). When your CV changes, edit that file and run `generateCV.bat --masters` to see all five in `cv\master_preview\` (it warns if one no longer fits on one page). The PDFs in `cv\SE` etc. are kept as your originals.
-- Settings: `cv_tailor:` in `config\settings.yaml` (Gemini Flash models, tried in order).
+- **Old CVs are deleted by apply.bat:** folders in `cv\tailored` older than 30 days are removed when you run `apply.bat` (not the preview). Folders for jobs that replied with an **Interview or Assessment** are kept, so you still have the exact CV they saw. Change the days with `tailored_cv_keep_days` (0 = never delete). Email applications also keep a full copy with the CV attached in `reports\sent_emails`.
+- Settings: `cv_tailor:` in `config\settings.yaml`.
 
 ## Tailored letters (Google Gemini)
 
@@ -117,8 +131,9 @@ Fully remote internships are left out of the tracker and never applied to, even 
    - Turn on 2-Step Verification for the Gmail account that will send (`your.name@gmail.com` by default).
    - Go to https://myaccount.google.com/apppasswords and create one called "Internship Agent".
    - Copy `.env.example` to `.env` and paste the 16-letter password after `GMAIL_APP_PASSWORD=`.
-2. **Gemini API key** (for tailored letters and the fit check): create a key at https://aistudio.google.com/apikey and paste it after `GEMINI_API_KEY=` in `.env`. Without it the standard letter is used and the fit check is skipped.
-3. Run a search now: double-click `run_search.bat`.
+2. **DeepSeek API key** (writes the CVs and letters): create an account at https://platform.deepseek.com, top up a few dollars, create an API key and paste it after `DEEPSEEK_API_KEY=` in `.env`. Without it Gemini writes everything (still checked).
+3. **Gemini API key** (fact-checker, fit check, and writer when DeepSeek can't): create a key at https://aistudio.google.com/apikey and paste it after `GEMINI_API_KEY=` in `.env`. Without it the standard letter is used and the fit check is skipped.
+4. Run a search now: double-click `run_search.bat`.
 
 ## Changing things
 

@@ -155,7 +155,15 @@ def main() -> int:
             print(f"\nCannot tailor CVs: {why}.")
             return 1
         channel = (settings.get("browser") or {}).get("channel", "msedge")
-        print(f"\nGenerating {len(work)} CV(s) with Gemini (usually 5-20 seconds each; longer when Gemini is busy)...")
+        ds = tailor.llm.deepseek
+        ds_ok, ds_why = ds.ready()
+        if ds_ok:
+            bal = ds.balance()
+            print(f"\nWriter: {ds.label}" + (f" (balance {bal})" if bal else "") +
+                  f" | fact-checker: Gemini {tailor.llm.checker.models[0]}")
+        else:
+            print(f"\nWriter: Gemini ({ds_why}) | fact-checker: Gemini {tailor.llm.checker.models[0]}")
+        print(f"Generating {len(work)} CV(s) (about 30-90 seconds each - the writer thinks first, then the checker reads it)...")
         made, failed = [], []
         with cv_render.PdfPrinter(channel) as printer:
             for n, (row, job, choice, saved) in enumerate(work, 1):
@@ -202,6 +210,8 @@ def main() -> int:
                     print(f"      ad stresses: {', '.join(res.priorities[:5])}")
                 if res.missing:
                     print(f"      not on your CV: {', '.join(res.missing[:5])}")
+                if res.check_note:
+                    print(f"      {res.check_note}")
                 if res.note:
                     print(f"      note: {res.note}")
                 log.info("CV for %s: %s (%s, %s)", job.key, rel, res.source, res.model)

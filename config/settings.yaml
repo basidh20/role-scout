@@ -89,15 +89,39 @@ replies:
 
 
 # ---------------------------------------------------------------
-# CVs tailored to each job (generateCV.bat). Same Gemini key.
-# Gemini sees the ad and your CV content WITHOUT your contact line or
-# referees. It may only reorder skills / projects / tech / bullets and
-# rewrite the Summary from facts already on that CV - every answer is
-# checked, and the original order / summary is kept when a check fails.
+# Who writes and who checks (CV summaries + letter paragraphs).
+# DeepSeek writes (needs DEEPSEEK_API_KEY in .env, prepaid balance);
+# Gemini Flash-Lite (free) checks every sentence against your CV.
+# If DeepSeek can't be used, Gemini writes instead - still checked.
+# ---------------------------------------------------------------
+creator:
+  provider: deepseek            # deepseek, or gemini to let Gemini write everything
+  model: deepseek-v4-pro
+  thinking: true                # DeepSeek thinks before answering (slower, more careful)
+  reasoning_effort: high        # low / high / max
+  timeout_seconds: 300
+
+checker:
+  enabled: true
+  models: [gemini-3.5-flash-lite, gemini-flash-lite-latest]
+  # when the checker can't run: fallback = use your original summary / the standard letter;
+  # use_unchecked = keep the new text but mark it NOT CHECKED
+  if_unavailable: fallback
+
+# ---------------------------------------------------------------
+# CVs tailored to each job (generateCV.bat). Gemini sees the ad and your
+# CV content WITHOUT your contact line or referees, and so does DeepSeek.
+# Only the order of skills / projects / tech / bullets changes, plus the
+# Summary - every answer is checked; the original order / summary is kept
+# when a check fails.
 # ---------------------------------------------------------------
 cv_tailor:
   enabled: true
-  # tried in order; the next one is used if a model is not available to your key
-  models: [gemini-3.8-flash, gemini-flash-latest, gemini-3.5-flash-lite]
+  # Gemini models used only when DeepSeek can't write (tried in order)
+  models: [gemini-3.5-flash-lite, gemini-3.8-flash]
   temperature: 0.2
-  attempts_per_job: 2             # ask again once if the new summary breaks a rule
+  attempts_per_job: 2             # write again once if the summary fails a check
+
+# apply.bat deletes generated CV folders (cv\tailored) older than this many days.
+# Folders of jobs with an Interview or Assessment reply are kept. 0 = never delete.
+tailored_cv_keep_days: 30

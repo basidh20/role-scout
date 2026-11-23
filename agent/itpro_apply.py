@@ -42,7 +42,8 @@ class ItproFormSender:
         self.name = profile["name"][:50]
         self.email = profile["email"][:50]
         # same file name for every CV version (the employer never sees "SE" / "QA" etc.)
-        self.cv_name = f"{profile['name'].replace('.', '').replace(' ', '_')}_CV{CV_SUFFIX}"
+        from .cv_picker import send_name
+        self.cv_name = send_name(profile, CV_SUFFIX)
         self.s = common.session()
 
     @staticmethod
