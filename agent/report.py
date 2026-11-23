@@ -154,7 +154,7 @@ def _cv_label(picker, job: Job, db=None, row=None) -> str:
     return choice.kind
 
 
-def _generated_cv(db, job: Job, picker) -> tuple[str, str]:
+def _generated_cv(db, job: Job, picker, row=None) -> tuple[str, str]:
     """(text shown, link) for the CV generateCV.bat made for this job - ('', '') when there is none."""
     if db is None:
         return "", ""
@@ -170,7 +170,8 @@ def _generated_cv(db, job: Job, picker) -> tuple[str, str]:
         if picker is not None:
             from .cv_tailor import tailored_state
             if tailored_state(db, job, picker.choose(job).kind) != "ready":
-                state = "  (out of date - run generateCV)"
+                manual = row is not None and row["status"] == STATUS_MANUAL
+                state = "  (out of date - assist.bat remakes it)" if manual else "  (out of date - run generateCV)"
         return str(rel.parent).replace("/", "\\") + state, rel.as_posix()
     except Exception as e:                  # never let this break the tracker
         log.warning("Generated CV location not shown: %s", e)
@@ -231,7 +232,7 @@ def _write_job_sheet(ws, items: list[tuple], with_input: bool, ranker: Ranker | 
         link = ws.cell(row=r, column=COL["Job link"])
         link.hyperlink = job.url
         link.font = link_font
-        cv_text, cv_link = _generated_cv(db, job, picker)
+        cv_text, cv_link = _generated_cv(db, job, picker, row)
         if cv_text:
             gen = ws.cell(row=r, column=COL["Generated CV"], value=cv_text)
             gen.hyperlink = cv_link                     # relative to the tracker, so it still works if the folder moves
