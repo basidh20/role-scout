@@ -167,7 +167,9 @@ def _generated_cv(db, job: Job, picker, row=None) -> tuple[str, str]:
         if not pdf.exists():
             return "", ""
         state = ""
-        if picker is not None:
+        if row is not None and row["status"] == STATUS_APPLIED:
+            state = "  (the CV that was sent)"
+        elif picker is not None:
             from .cv_tailor import tailored_state
             if tailored_state(db, job, picker.choose(job).kind) != "ready":
                 manual = row is not None and row["status"] == STATUS_MANUAL
