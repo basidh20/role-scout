@@ -1,19 +1,34 @@
-# secrets and local environment
+# --- Secrets and local environment ---
 .env
+.env.*
+!.env.example
 .venv/
 __pycache__/
 *.pyc
 
-# personal data and run output (not code)
+# --- CVs and personal details (never share) ---
+cv/
+my_cv/
+config/cv_master/
+config/profile.yaml
+*.pdf
+*.doc
+*.docx
+
+# --- Application history and run output ---
 data/
 reports/
 logs/
-cv/
+*.db
+*.eml
+*.log
 *.xlsx
+*.csv
+~$*
+
+# --- Local copies and backups ---
 *.zip
 *.lock
+*.bak
 _to_delete/
 _archive/
-
-# old manual backups (Git keeps history now)
-*.bak

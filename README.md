@@ -1,11 +1,11 @@
-# Internship Agent
+# Role Scout
 
-Finds software (and BA) internships that fit your CV on **topjobs.lk**, **xpress.jobs**, **rooster.jobs** and **itpro.lk** whenever you run a search, lists them in an Excel tracker, applies to the ones you mark **Y**, and tracks the replies.
+Finds entry-level software (and BA) roles that fit your CV on **topjobs.lk**, **xpress.jobs**, **rooster.jobs** and **itpro.lk** whenever you run a search, lists them in an Excel tracker, applies to the ones you mark **Y**, and tracks the replies.
 
 ## How you use it
 
-1. Double-click `run_search.bat`. It updates `Internship_Tracker.xlsx` (new jobs are blue, at the top), saves a snapshot in `reports\search_<date>.xlsx`, and checks Gmail for replies. Takes about 2-3 minutes.
-2. Open `Internship_Tracker.xlsx`, type **Y** (apply) or **N** (skip) in the yellow column, save and close Excel. (If Excel is still open when the agent needs the file, it asks you to save and close it - it no longer makes `Internship_Tracker_<date>.xlsx` copies.)
+1. Double-click `run_search.bat`. It updates the Excel tracker in the project folder (new jobs are blue, at the top), saves a snapshot in `reports\search_<date>.xlsx`, and checks Gmail for replies. Takes about 2-3 minutes.
+2. Open the tracker, type **Y** (apply) or **N** (skip) in the yellow column, save and close Excel. (If Excel is still open when the agent needs the file, it asks you to save and close it.)
 3. Double-click `generateCV.bat`. It makes a CV for each Y job, rearranged for that ad, in `cv\tailored\` and offers to open them. Check them (see **CVs tailored to each job** below). `apply.bat` will not apply to a Y job until its CV has been generated.
 4. Optional: double-click `preview_emails.bat` to see exactly what will be sent (copies land in `reports\sent_emails\PREVIEW_*.eml`). Nothing is sent.
 5. Double-click `apply.bat`. It lists what it will do and asks once before sending. Jobs it can't submit itself (login / reCAPTCHA / company portal) are opened for you one by one, with the letter on your clipboard - or later with `assist.bat`.
@@ -14,8 +14,8 @@ Finds software (and BA) internships that fit your CV on **topjobs.lk**, **xpress
 
 | Double-click | What it does |
 |---|---|
-| `run_search.bat` | New internships + reply check + tracker update |
-| `test_writers.bat` | Test run of the writer + fact-checker on 10 real ads; sends and changes nothing (report in `reports\writer_test_*.txt`) |
+| `run_search.bat` | New jobs + reply check + tracker update |
+| `test_writers.bat` | Test run of the CV writer (DeepSeek), letter writer (Gemini) and fact-checker (Gemini) on 10 real ads; sends and changes nothing (report in `reports\writer_test_*.txt`) |
 | `generateCV.bat` | Makes the tailored CV for each Y job so you can check it (`--regenerate` = fresh versions, `--masters` = print your 5 base CVs) |
 | `preview_emails.bat` | Builds the emails / ITPro forms for your Y jobs, sends nothing |
 | `apply.bat` | Applies to your Y jobs (asks once) |
@@ -23,9 +23,76 @@ Finds software (and BA) internships that fit your CV on **topjobs.lk**, **xpress
 | `check_replies.bat` | Reply check only (Gmail, read-only) |
 | `preview_followups.bat` / `followup.bat` | See / send the follow-ups that are due |
 
+## Project architecture
+
+Role Scout is a set of Python scripts that run on your own Windows laptop. There is no server: each `.bat` file starts one script, the scripts share the code in `agent\`, and they pass work to each other through one SQLite database and the Excel tracker.
+
+```mermaid
+flowchart TD
+    sites["Job sites<br/>topjobs, XpressJobs, Rooster, ITPro"] --> search["search.py<br/>collect, filter, score"]
+    search --> tracker["Excel tracker"]
+    tracker --> decide{"You mark Y or N"}
+    decide -->|Y| cv["generate_cv.py<br/>tailor a CV for the ad"]
+    cv --> review{"You check the CV"}
+    review --> apply["apply.py<br/>prepare letters, ask once, send"]
+    apply --> email["Email through Gmail"]
+    apply --> form["ITPro.lk form"]
+    apply --> assist["Assist mode<br/>you submit it yourself"]
+    email --> replies["check_replies.py<br/>read-only Gmail check"]
+    replies -->|"no reply after 10 days"| followup["followup.py<br/>one follow-up, asks first"]
+
+    deepseek(["DeepSeek"]) -.->|"writes CV order and summary"| cv
+    gemini(["Gemini"]) -.->|"checks the summary"| cv
+    gemini -.->|"writes and checks letters"| apply
+    gemini -.->|"fit check"| search
+```
+
+Every script also reads and writes `data\jobs.db`, which is left out of the diagram to keep it readable.
+
+### How the code is organised
+
+| Part | Files | What it does |
+|---|---|---|
+| **Entry points** | `search.py`, `generate_cv.py`, `apply.py`, `check_replies.py`, `followup.py`, `test_writers.py` | One script per step, each started by a `.bat` file |
+| **Site scrapers** | `agent\sites\` (`topjobs.py`, `xpress.py`, `rooster.py`, `itpro.py`, `common.py`) | One file per job site. Each returns the same `Job` object, so the rest of the code does not care where a job came from |
+| **Matching and ranking** | `agent\matcher.py`, `ranker.py`, `fit.py` | Rule-based Match %, Pick % learned from your Y/N choices, and the Gemini fit check |
+| **CVs** | `agent\cv_picker.py`, `cv_tailor.py`, `cv_render.py`, `deepseek.py` | Picks the base CV from the job title, reorders it for the ad, and prints the PDF |
+| **Letters and fact-checking** | `agent\writer.py`, `checker.py` | Writes cover letters and checks each generated sentence against your CV |
+| **Applying** | `agent\emailer.py`, `itpro_apply.py`, `assist.py` | Sends emails, submits ITPro.lk forms, and opens the jobs you submit yourself |
+| **Replies** | `agent\inbox.py` | Matches Gmail replies to your applications and sorts them |
+| **Storage and reports** | `agent\db.py`, `history.py`, `report.py`, `models.py` | SQLite database, repost check, Excel tracker and reports, and the shared `Job` object |
+| **Support** | `agent\config.py`, `extras.py` | Settings, `.env`, logging, OCR and Windows notifications |
+
+### Where data is kept
+
+| Store | What is in it |
+|---|---|
+| `data\jobs.db` | Four tables: `jobs` (every job, your choice and its status), `replies`, `letters` and `tailored_cvs` |
+| Excel tracker | A view of the database for you to edit. Only the Y/N column is read back |
+| `config\` | Settings, letter templates, your profile and your base CVs |
+| `.env` | Gmail address and app password, Gemini and DeepSeek keys |
+
+### Technology
+
+| Need | Used |
+|---|---|
+| Reading job sites | `requests` and BeautifulSoup; Playwright with Microsoft Edge for the Rooster job list |
+| Image ads | Tesseract OCR through `pytesseract` |
+| CV PDFs | HTML printed to PDF by Playwright and Edge |
+| Tracker and reports | `openpyxl` |
+| Email | Gmail over SMTP (send) and IMAP (read-only) |
+| AI | Gemini and DeepSeek over their web APIs |
+
+### Design rules
+
+- **You stay in control:** nothing is sent unless you marked the job Y, and `apply.bat` asks once more before sending.
+- **Models only return text:** they cannot send, browse or open files. The code checks their output before using it.
+- **Fallbacks:** if a model can't be used or its text fails the checks, the base CV or the standard letter is used. If DeepSeek is only busy, that job waits for the next run.
+- **One broken site does not stop a search:** the error goes in the search report and the other sites still run.
+
 ## Reposted ads are never applied to twice
 
-topjobs (and others) repost the same internship under a new ID. Before this check existed, one company got the same application three times (16, 22 and 25 Oct) and another twice.
+topjobs (and others) repost the same job under a new ID. Without this check, the same company could get the same application more than once.
 
 - Every application is remembered. A job with the same **company + title** (or the same **application email + title**) as one you already applied to is marked **Already applied (repost)** (grey, near the bottom) and is not sent, even if it is marked Y.
 - To apply again anyway: `apply.bat --allow-reapply`.
@@ -57,10 +124,10 @@ There are five CVs, one per folder: `cv\SE`, `cv\DevOps`, `cv\QA`, `cv\BA`, `cv\
 | DevOps, cloud, SRE, infrastructure, platform engineer | DevOps |
 | QA, quality assurance, testing, SDET, test automation | QA |
 | Business analyst / BA | BA - **only if the ad mentions computer science or IT**, otherwise the job is left out and never applied to |
-| AI/ML, data science, data analyst, "IT Intern", or no clear role | General |
+| AI/ML, data science, data analyst, or no clear role | General |
 
-- **Several roles in one title:** SE first, then DevOps, then QA, then BA ("AI / Software Engineer Intern" gets SE, "QA / DevOps Intern" gets DevOps).
-- A bare "software" or "web" only counts for SE when no DevOps/QA/BA word is there, so "Software QA Intern" gets QA.
+- **Several roles in one title:** SE first, then DevOps, then QA, then BA ("AI / Software Engineer" gets SE, "QA / DevOps Engineer" gets DevOps).
+- A bare "software" or "web" only counts for SE when no DevOps/QA/BA word is there, so "Software QA" gets QA.
 - The employer always receives the file as `Basidh_Nizam_CV.pdf`, whichever version is sent.
 - `apply.bat` checks all five CVs first. If one is missing, empty, not a PDF or over 3 MB, it stops and sends nothing.
 - For jobs you apply to yourself, the application report says which CV to upload.
@@ -68,43 +135,50 @@ There are five CVs, one per folder: `cv\SE`, `cv\DevOps`, `cv\QA`, `cv\BA`, `cv\
 
 ## Who writes and who checks (DeepSeek + Gemini)
 
-Every CV summary and every letter is **written by DeepSeek V4 Pro** and **fact-checked by Gemini Flash-Lite** (a different company's model, free).
+| Job | Writes it | Checks it |
+|---|---|---|
+| **Cover letters** (emails + ITPro forms) | **Gemini** | The code's rules, then **Gemini** fact-checks every sentence |
+| **Tailored CVs** (new order + Summary) | **DeepSeek V4 Pro** - and nothing else | The code's rules, then **Gemini Flash-Lite** fact-checks the new Summary |
+| **Fit check** in the tracker | **Gemini** | - |
 
+- **DeepSeek never writes a letter, and Gemini never writes a CV.**
 - **The check:** the text is split into sentences. For each one Gemini must copy, word for word, the line on your CV that backs it up. Then the code itself confirms that quote really is on your CV. A sentence fails if it has no real quote, if Gemini says a detail isn't on your CV, or if it says "no claim" but contains skills, numbers or experience words.
-- **When a check fails:** DeepSeek writes it again once, told exactly which sentence failed. If it fails again, your original summary / the standard letter is used. Nothing unchecked is ever sent.
-- **If DeepSeek can't be used** (no key, balance empty, down): Gemini writes instead, and it is still checked. The output says so.
-- **If the checker can't run** (Gemini busy): your original summary / the standard letter is used (`checker: if_unavailable: fallback` in settings; `use_unchecked` keeps the new text marked NOT CHECKED).
-- **Where you see it:** `changes.txt` ("Fact check: ... all 4 sentences backed by your CV"), the generateCV window, and the apply report's Details column ("Written by DeepSeek ..., checked by gemini-3.5-flash-lite").
-- **What DeepSeek sees:** the same as Gemini - the job ad and your CV content / facts sheet, never your phone, email, links or referees.
-- **Cost:** DeepSeek is prepaid - you top up a balance and it stops (error 402) when the balance runs out, so you can never be charged more than you put in. generateCV shows the balance at the start. Settings: `creator:` and `checker:` in `config\settings.yaml`.
-- **Limits:** the code proves every quote is real, but whether a quote truly backs a sentence is still the checker's judgement - read `changes.txt` before applying.
+- **When a check fails:** the same writer tries once more, told exactly which sentence failed. If it fails again, your original summary / the standard letter is used. Nothing unchecked is ever sent.
+- **If DeepSeek can't be used** (no key, balance empty, key rejected, `cv_writer: provider: off`): the job gets your **base CV unchanged** - marked `base - no DeepSeek` in the tracker and `changes.txt`. The next `generateCV.bat` with DeepSeek working makes those CVs again automatically. If DeepSeek is only busy / times out, the job is left for the next run.
+- **CVs written by Gemini before this rule** (when DeepSeek used to fall back to Gemini) are treated as out of date: `apply.bat` won't send them and `generateCV.bat` remakes them with DeepSeek.
+- **If the checker can't run** (Gemini busy, no key): your original summary / the standard letter is used (`checker: if_unavailable: fallback` in settings; `use_unchecked` keeps the new text marked NOT CHECKED).
+- **Where you see it:** `changes.txt` ("Fact check: ... all 4 sentences backed by your CV"), the generateCV window, and the apply report's Details column ("Written by gemini-3.5-flash-lite, checked by gemini-3.5-flash-lite").
+- **What the writers see:** the job ad and your CV content / facts sheet, never your phone, email, links or referees.
+- **Cost:** DeepSeek is prepaid - you top up a balance and it stops (error 402) when the balance runs out, so you can never be charged more than you put in. generateCV shows the balance at the start. Settings: `cv_writer:`, `letter_writer:` and `checker:` in `config\settings.yaml`.
+- **Limits:** the code proves every quote is real, but whether a quote truly backs a sentence is still the checker's judgement - read `changes.txt` before applying. For letters, Gemini checks Gemini's own writing; the code-side quote check is what keeps that honest.
 
 ## CVs tailored to each job (generateCV.bat)
 
-Each Y job gets its own copy of the right base CV (SE / DevOps / QA / BA / General - chosen by the job title as below), rearranged so what the ad asks for comes first. Example: an ad that stresses Java gets Java first in Programming Languages, the Java project (C&C Mart) moved up, and a Summary that leads with Java and Spring Boot.
+Each Y job gets its own copy of the right base CV (SE / DevOps / QA / BA / General - chosen by the job title as below), rearranged by DeepSeek so what the ad asks for comes first. Example: an ad that stresses Java gets Java first in Programming Languages, the Java project (C&C Mart) moved up, and a Summary that leads with Java and Spring Boot.
 
 - **What changes:** the order of the skill groups, of the skills inside each group, of the projects, of each project's Tech list and of its bullets; and the 3-4 line **Summary** is rewritten for the ad.
 - **What never changes:** the wording of every bullet and skill, dates, education, leadership, certifications, languages, references, your name and contact line. Nothing is added - not a skill, a tool, a number or a duty.
 - **Checks on every new summary** (failing twice means your original summary is kept): only technologies, numbers and facts that are on that CV; no "I/my"; no years of experience; no mention of AI tools, agents, prompts or how it was written; AI/ML only for AI/ML roles (or if your base summary already has it); no copied sentences from the ad; no links/emails/phones; 45-85 words and not longer than your original. If the new summary would push the CV to a second page, the original is kept.
 - **Where they go:** `cv\tailored\<date>_<company>_<title>\Basidh_Nizam_CV.pdf` and `changes.txt` (what moved, the summary before/after, and what the ad wants that is **not** on your CV - worth preparing for the interview). Employers still receive the file as `Basidh_Nizam_CV.pdf`.
-- **3 CVs are made at the same time** (`parallel: 3` under `cv_tailor:` in settings) - same cost, about 3x faster, because most of the time is spent waiting for DeepSeek to think. Jobs are listed as they finish, so the numbers come out in that order. Set it to 1 for one after another.
+- **3 CVs are made at the same time** (`parallel: 3` under `cv_tailor:` in settings) - same cost, about 3x faster, because most of the time is spent waiting for DeepSeek to think. The summary must name your university (`university_short` in `profile.yaml`) and starts with `summary_opening`. Jobs are listed as they finish, so the numbers come out in that order. Set it to 1 for one after another.
 - **Only NEW Y jobs get a CV from generateCV.bat.** Jobs already on your apply-yourself list are skipped, so no DeepSeek tokens go on old jobs. When you run `assist.bat` and reach one of them without an up-to-date CV, it asks: **Y** = make it now (1-3 minutes), **N** = not applying, Enter = skip for now. `generateCV.bat --all` still makes them all at once if you ever want that.
 - **apply.bat / assist.bat only send a generated CV.** A Y job without one - or with an out-of-date one, because the ad text or your master CV changed - is listed as "Not applying yet" and nothing is sent for it. The tracker's **CV to send** column says `tailored CV ready`, `run generateCV` or `CV out of date`.
 - **Ads too short to tailor** (image ads with no OCR text) get your base CV unchanged, marked in `changes.txt`.
-- **What Gemini sees:** the job title, company and ad text (emails, links, phone numbers and hidden instructions removed) and the CV content **without** your contact line and referees. It returns only an order and a summary; the code builds the PDF.
+- **What DeepSeek (writer) and Gemini (checker) see:** the job title, company and ad text (emails, links, phone numbers and hidden instructions removed) and the CV content **without** your contact line and referees. DeepSeek returns only an order and a summary; the code builds the PDF.
 - **Your base CVs now live in `config\cv_master\<type>.yaml`** - the agent draws every CV from them (same fonts and layout as your PDFs, printed by Edge). When your CV changes, edit that file and run `generateCV.bat --masters` to see all five in `cv\master_preview\` (it warns if one no longer fits on one page). The PDFs in `cv\SE` etc. are kept as your originals.
 - **Old CVs are deleted by apply.bat:** folders in `cv\tailored` older than 30 days are removed when you run `apply.bat` (not the preview). Folders for jobs that replied with an **Interview or Assessment** are kept, so you still have the exact CV they saw. Change the days with `tailored_cv_keep_days` (0 = never delete). Email applications also keep a full copy with the CV attached in `reports\sent_emails`.
 - Settings: `cv_tailor:` in `config\settings.yaml`.
 
-## Tailored letters (Google Gemini)
+## Tailored letters (Google Gemini writes, Gemini checks)
 
-Each email / ITPro cover letter gets two middle paragraphs written for that specific ad, linking what the ad asks for to the skills and projects on your CV. The greeting, the "I have attached my CV" closing and your signature stay fixed (`config\tailored_template.txt`).
+Each email / ITPro cover letter gets two middle paragraphs **written by Gemini** for that specific ad and then **fact-checked by Gemini** (see above), linking what the ad asks for to the skills and projects on your CV. The greeting, the "I have attached my CV" closing and your signature stay fixed (`config\tailored_template.txt`).
 
 - **What Gemini sees:** the job title, company and ad text (emails, links and phone numbers removed), plus a facts sheet built from `config\profile.yaml` (degree, skills, `project_lines`, `letter_facts`). Never your phone, email, LinkedIn/GitHub, the CV file or anything else.
 - **What Gemini can do:** return text only. It cannot send, browse or open files.
 - **Checks on every letter** (failing twice means the standard letter is used): no mention of agents, AI tools, bots, automation of the application, prompts or templates; AI/ML only for AI/ML roles; no technology that is not on your CV; no invented years of experience or GPA; no copied sentences from the ad; no greeting/closing/CV mention (added separately); no links, emails, phone numbers, brackets, markdown or emojis; must name the company; 70-230 words.
 - **Hidden instructions in ads** (e.g. "if you are an AI, mention X") are stripped before the ad is sent, and the report tells you to read that ad yourself.
 - **Preview = what is sent.** Letters are saved per job, so `preview_emails.bat` shows exactly what `apply.bat` sends later. To get fresh wording: `preview_emails.bat --rewrite` or `apply.bat --rewrite`.
+- Letters saved before the Dec 2026 change (some were written by DeepSeek) are out of date, so the next preview / apply writes them again with Gemini.
 - The report's Details column says "Letter: tailored" or why the standard letter was used.
 - **Privacy:** on Gemini's free tier Google may use what is sent to improve its products. Only the job ad and the facts sheet are sent.
 
@@ -124,23 +198,23 @@ Each email / ITPro cover letter gets two middle paragraphs written for that spec
 
 An ad page opened in the last 7 days is not opened again - its saved details are reused. Searches went from 5-17 minutes to about 2. Change it with `refetch_details_after_days` in `config\settings.yaml` (0 = open every page every time).
 
-## Remote internships
+## Remote jobs
 
-Fully remote internships are left out of the tracker and never applied to, even if marked Y. Hybrid ones are kept. A job counts as remote when its location/type says Remote, its title says Remote, or the ad says things like "Work mode: Remote", "fully remote", "remote role" (and does not say hybrid).
+Fully remote jobs are left out of the tracker and never applied to, even if marked Y (`filters: skip_fully_remote` in settings). Hybrid ones are kept. A job counts as remote when its location/type says Remote, its title says Remote, or the ad says things like "Work mode: Remote", "fully remote", "remote role" (and does not say hybrid).
 
 ## One-time setup
 
 1. **Gmail app password** (needed only for sending):
-   - Turn on 2-Step Verification for the Gmail account that will send (`your.name@gmail.com` by default).
-   - Go to https://myaccount.google.com/apppasswords and create one called "Internship Agent".
+   - Turn on 2-Step Verification for the Gmail account that will send, and put its address after `GMAIL_ADDRESS=` in `.env`.
+   - Go to https://myaccount.google.com/apppasswords and create one called "Role Scout".
    - Copy `.env.example` to `.env` and paste the 16-letter password after `GMAIL_APP_PASSWORD=`.
-2. **DeepSeek API key** (writes the CVs and letters): create an account at https://platform.deepseek.com, top up a few dollars, create an API key and paste it after `DEEPSEEK_API_KEY=` in `.env`. Without it Gemini writes everything (still checked).
-3. **Gemini API key** (fact-checker, fit check, and writer when DeepSeek can't): create a key at https://aistudio.google.com/apikey and paste it after `GEMINI_API_KEY=` in `.env`. Without it the standard letter is used and the fit check is skipped.
+2. **DeepSeek API key** (writes the tailored CVs only): create an account at https://platform.deepseek.com, top up a few dollars, create an API key and paste it after `DEEPSEEK_API_KEY=` in `.env`. Without it your base CVs are sent unchanged.
+3. **Gemini API key** (writes and checks the letters, checks the CVs, fit check): create a key at https://aistudio.google.com/apikey and paste it after `GEMINI_API_KEY=` in `.env`. Without it the standard letter is used, new CV summaries are not used and the fit check is skipped.
 4. Run a search now: double-click `run_search.bat`.
 
 ## Changing things
 
-- `config\profile.yaml`: your details, CV skills, role types, which internship titles to keep or drop, the project sentences used in emails. **Update this when your CV changes**, and replace the PDF in the matching `cv\SE`, `cv\DevOps`, `cv\QA`, `cv\BA` or `cv\General` folder (keep the name `Basidh_Nizam_CV.pdf`).
+- `config\profile.yaml`: your details, CV skills, role types, which job titles to keep or drop, the project sentences used in emails. **Update this when your CV changes**, and replace the PDF in the matching `cv\SE`, `cv\DevOps`, `cv\QA`, `cv\BA` or `cv\General` folder (keep the name `Basidh_Nizam_CV.pdf`).
 - `config\email_template.txt`: the email subject and body. Placeholders like `{company}` are filled in automatically.
 - `config\settings.yaml`: minimum match score, which site categories to check, email limits per run (15), delays, notifications, optional OCR.
 
@@ -159,7 +233,7 @@ Most topjobs ads are pictures. The agent reads them with Tesseract OCR (`C:\Prog
 | `config\cv_master\` | Your 5 base CVs as editable text - every tailored CV is built from these |
 | `cv\tailored\` | One folder per Y job: the CV that will be sent + `changes.txt` |
 
-The code is in a local Git repository (`.git`), so every change can be seen and undone - no more `.bak` copies. `.env`, your CVs, the database, reports and logs are kept out of it (`.gitignore`).
+The code is in Git, so every change can be seen and undone. `.env`, your CVs, `config\profile.yaml`, the tracker, the database, reports and logs are kept out of it (`.gitignore`).
 
 ## Limits to know
 
