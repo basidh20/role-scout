@@ -11,6 +11,11 @@ How it decides (job TITLE only - the title is what the employer is hiring for):
 BA rule: a BA internship is only kept and applied to when the job ad mentions
 computer science or IT (the `ba_needs_any_of` words, or "IT" written in capitals
 inside a normal sentence). Otherwise it is left out of the tracker and never sent.
+This also holds when you have no separate BA CV (a BA job then gets the default CV).
+
+You don't need all five CVs: list only the ones you have under `cv: files:` (one General CV is
+enough - every job then gets it, tailored to the ad). The title words can live under `cv:` or
+under a separate `cv_rules:` section; both are read.
 """
 from __future__ import annotations
 
@@ -65,11 +70,12 @@ def _compile(patterns) -> list[re.Pattern]:
 
 class CvPicker:
     def __init__(self, profile: dict):
-        cfg = profile.get("cv") or {}
+        cfg = dict(profile.get("cv_rules") or {})
+        cfg.update(profile.get("cv") or {})
         if not cfg.get("files"):
             raise ValueError("config/profile.yaml has no 'cv: files:' section - the agent does not know which CVs to send")
         self.files = {k: ROOT / v for k, v in cfg["files"].items()}
-        self.priority = list(cfg.get("priority") or [])
+        self.priority = [k for k in (cfg.get("priority") or [])]
         self.default = cfg.get("default", "General")
         self.strong = {k: _compile(v) for k, v in (cfg.get("title_terms") or {}).items()}
         self.weak = {k: _compile(v) for k, v in (cfg.get("weak_title_terms") or {}).items()}
@@ -139,11 +145,16 @@ class CvPicker:
             return self.default, found[self.default]
         return self.default, ""
 
+    def _title_is(self, kind: str, title: str) -> bool:
+        t = _title_only(title)
+        return any(rx.search(t) for rx in self.strong.get(kind, []))
+
     def choose(self, job: Job) -> CvChoice:
         kind, word = self.kind_for_title(job.title)
         reason = f"title says '{word}'" if word else "no specific role in the title"
         choice = CvChoice(kind=kind, path=self.files[kind], reason=reason)
-        if kind == self.ba_kind:
+        is_ba = kind == self.ba_kind or (self.ba_kind not in self.files and self._title_is(self.ba_kind, job.title))
+        if is_ba and self.ba_terms:
             hit = self.ba_ad_ok(job)
             if hit:
                 choice.reason += f"; ad mentions '{hit}'"

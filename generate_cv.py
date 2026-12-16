@@ -3,18 +3,19 @@
   python generate_cv.py               -> CVs for NEW Y jobs that don't have an up-to-date one yet
   python generate_cv.py --all         -> also your apply-yourself list (normally assist.bat makes those
                                          one at a time, only for the jobs you actually go through)
-  python generate_cv.py --regenerate  -> make every Y job's CV again (fresh Gemini answer)
-  python generate_cv.py --masters     -> print your 5 base CVs from config/cv_master into cv/master_preview
+  python generate_cv.py --regenerate  -> make every Y job's CV again (fresh DeepSeek answer)
+  python generate_cv.py --masters     -> print your base CVs from config/cv_master into cv/master_preview
                                          (use after editing a master file, to check it still fits one page)
   python generate_cv.py --no-open     -> don't offer to open the new CVs at the end
 
 For each job: the base CV is chosen exactly as before (SE / DevOps / QA / BA / General by the job title),
-then Gemini rearranges a copy of it for the ad - skills, projects, tech lists and bullets in order of what
-the ad asks for, and the Summary rewritten from facts already on that CV. Nothing is added and no bullet is
-reworded. Every CV stays one page; if a new summary would push it onto a second page, the original
-summary is kept.
+then DeepSeek rearranges a copy of it for the ad - skills, projects, tech lists and bullets in order of what
+the ad asks for, and the Summary rewritten from facts already on that CV - and Gemini fact-checks the new
+Summary. Nothing is added and no bullet is reworded. Every CV stays one page; if a new summary would push
+it onto a second page, the original summary is kept. Without DeepSeek (no key, balance empty) the job gets
+your base CV unchanged; it is made again with DeepSeek on the next run once DeepSeek works.
 
-Results: cv\\tailored\\<date>_<company>_<title>\\Basidh_Nizam_CV.pdf plus changes.txt (what moved, the old
+Results: cv\\tailored\\<date>_<company>_<title>\\<your CV file name> plus changes.txt (what moved, the old
 and new summary, and what the ad wants that is not on your CV). apply.bat only applies to a Y job once its
 CV has been generated here, and only while it is up to date (same ad, same master CV).
 """
@@ -30,7 +31,9 @@ from pathlib import Path
 
 from agent import config, cv_render
 from agent.cv_picker import CvPicker
-from agent.cv_tailor import CV_FILE_NAME, TAILORED_DIR, CvTailor, changes_text, fingerprint, folder_for
+from agent.cv_tailor import (SOURCE_UNTAILORED, TAILORED_DIR, CvTailor, changes_text, cv_file_name, fingerprint,
+                             folder_for, remake_reason)
+from agent.deepseek import DeepSeekClient
 from agent.db import (STATUS_APPLIED, STATUS_MANUAL, STATUS_REPOST, STATUS_SKIPPED, STATUS_SUPERSEDED, JobDB)
 from agent.history import History, clean_title, reconcile
 from agent.matcher import remote_reason
@@ -134,7 +137,7 @@ def save_cv(printer, db: JobDB, job, choice, saved, res, head: str, log) -> Path
                                 (f"%{folder.name}%",)).fetchone()
         if owner and owner["key"] != job.key:
             folder = folder.with_name(f"{folder.name}_{re.sub(r'[^A-Za-z0-9]+', '', job.key.split(':')[-1])}")
-    pdf = folder / CV_FILE_NAME
+    pdf = folder / cv_file_name(config.load_profile())
     pages = printer.print(cv_render.to_html(res.cv), pdf)
     if pages > 1 and res.summary_after != res.summary_before:
         # the new summary made it spill over: keep the original summary
@@ -152,7 +155,8 @@ def save_cv(printer, db: JobDB, job, choice, saved, res, head: str, log) -> Path
     rel = pdf.relative_to(config.ROOT)
     db.save_tailored(job.key, fingerprint(job, choice.kind), choice.kind, str(rel), res.source, res.note, res.model)
     db.commit()
-    tag = "tailored" if res.source == "tailored" else "base CV (ad too short to tailor)"
+    tag = {"tailored": "tailored", SOURCE_UNTAILORED: "base CV unchanged (DeepSeek not available)"}.get(
+        res.source, "base CV (ad too short to tailor)")
     print(f"{head}\n      {tag} -> {rel.parent}")
     if res.priorities:
         print(f"      ad stresses: {', '.join(res.priorities[:5])}")
@@ -190,7 +194,8 @@ def main() -> int:
         print(f"\nStopped: {e}")
         return 1
     if missing:
-        print(f"\nStopped: no master CV for {', '.join(sorted(missing))} in config\\cv_master.")
+        print(f"\nStopped: no master CV for {', '.join(sorted(missing))} in config\\cv_master. "
+              "Run setup_cv.bat (or copy the example in config\\cv_master_example) first.")
         return 1
 
     db = JobDB()
@@ -211,11 +216,15 @@ def main() -> int:
             return 0
 
         ready, work = [], []
+        ds_ready = DeepSeekClient(settings).ready()[0]
         for row, job, choice in todo:
             saved = db.get_tailored(job.key)
             fresh = (saved and saved["base_kind"] == choice.kind and saved["fingerprint"] == fingerprint(job, choice.kind)
                      and (config.ROOT / saved["pdf_path"]).exists())
-            if fresh and not args.regenerate:
+            remake = remake_reason(saved, ds_ready) if fresh else ""
+            if remake:
+                print(f"  Making again: {clean_title(job.title)} | {job.company} - {remake}")
+            if fresh and not remake and not args.regenerate:
                 ready.append((job, saved))
             else:
                 work.append((row, job, choice, saved))
@@ -233,14 +242,17 @@ def main() -> int:
             print(f"\nCannot tailor CVs: {why}.")
             return 1
         channel = (settings.get("browser") or {}).get("channel", "msedge")
-        ds = tailor.llm.deepseek
+        ds = tailor.deepseek
         ds_ok, ds_why = ds.ready()
+        checker = (f"Gemini {tailor.llm.checker.models[0]}" if tailor.llm.api_key
+                   else "none (GEMINI_API_KEY missing - new summaries can't be checked, so your original summary is kept)")
         if ds_ok:
             bal = ds.balance()
-            print(f"\nWriter: {ds.label}" + (f" (balance {bal})" if bal else "") +
-                  f" | fact-checker: Gemini {tailor.llm.checker.models[0]}")
+            print(f"\nCV writer: {ds.label}" + (f" (balance {bal})" if bal else "") + f" | fact-checker: {checker}")
         else:
-            print(f"\nWriter: Gemini ({ds_why}) | fact-checker: Gemini {tailor.llm.checker.models[0]}")
+            print(f"\nCV writer: none - {ds_why}.\n"
+                  "  -> Every job gets your base CV UNCHANGED (only DeepSeek tailors CVs). Add DEEPSEEK_API_KEY "
+                  "to .env and run generateCV.bat again to have them tailored.")
         workers = max(1, min(int((settings.get("cv_tailor") or {}).get("parallel", 3)), len(work)))
         print(f"Generating {len(work)} CV(s), {workers} at a time (each takes about 1-3 minutes: the writer "
               "thinks first, then the checker reads it). They are listed as they finish.")
@@ -252,7 +264,7 @@ def main() -> int:
             if not hasattr(local, "tailor"):
                 local.tailor = CvTailor(settings, profile)
             res, err = run_tailor(local.tailor, job, kind, log)
-            key_trouble = bool(local.tailor.stop_reason or "API key" in (local.tailor.llm.stop_reason or ""))
+            key_trouble = "rejected the API key" in (local.tailor.llm.stop_reason or "")    # Gemini key
             return res, err, key_trouble
 
         done_n, stopping = 0, False
@@ -270,14 +282,13 @@ def main() -> int:
                     res, err, key_trouble = fut.result()
                 except Exception as e:                     # should not happen - run_tailor catches errors
                     res, err, key_trouble = None, str(e), False
+                if key_trouble and not stopping:
+                    stopping = True                        # warn once; CVs are still reordered by DeepSeek
+                    print("  WARNING: Google rejected GEMINI_API_KEY - new summaries can't be fact-checked, so "
+                          "your original summaries are kept. Fix the key in .env and run with --regenerate.")
                 if res is None:
                     print(f"{head}\n      NOT generated - {err}. Run generateCV.bat again later.")
                     failed.append(job)
-                    if key_trouble and not stopping:
-                        stopping = True
-                        print("      Stopping - fix the Gemini key in .env first.")
-                        for f in futures:
-                            f.cancel()                     # jobs not started yet are dropped
                     continue
                 try:
                     made.append(save_cv(printer, db, job, choice, saved, res, head, log))

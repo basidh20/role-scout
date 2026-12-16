@@ -12,7 +12,8 @@ it is not sent again, even when it is marked Y.
 Jobs the agent can't apply to (login, reCAPTCHA, company portal): the agent prepares the letter and
 the right CV, opens the page in your browser and you submit it yourself.
 
-Each letter's middle paragraphs are tailored to the job ad (config/tailored_template.txt holds
+Each letter's middle paragraphs are written by Gemini for the job ad and then fact-checked by Gemini
+against your CV - DeepSeek never writes letters (config/tailored_template.txt holds
 the fixed greeting, closing and signature). Letters are saved, so what --preview shows is exactly
 what is sent later. If tailoring is not possible the standard config/email_template.txt is used.
 Fully remote internships are never applied to.
@@ -176,7 +177,7 @@ def main() -> int:
     settings, profile = config.load_settings(), config.load_profile()
     acfg = settings["apply"]
     stamp = datetime.now().strftime("%Y-%m-%d_%H%M")
-    # ---------------- CVs: all five must be in place before anything is built or sent ----------------
+    # ---------------- CVs: every CV listed in profile.yaml must be in place before anything is sent ----------------
     try:
         picker = CvPicker(profile)
         cv_problems = picker.check_files()

@@ -35,17 +35,23 @@ def _pick_project_line(profile: dict, job: Job) -> str:
 
 
 def _skills_sentence(profile: dict, job: Job) -> str:
+    """'I have hands-on experience with ...' - only skills that are on YOUR CV (profile.yaml skills)."""
     skip = set(profile.get("email_exclude_skills", []))
     order = [s for s in profile["skills"].keys() if s not in skip]
     matched = [s for s in order if s in job.matched_skills]
-    matched = [{"Microservices": "microservices"}.get(s, s) for s in matched]
-    related_first = ["C#"] if "ASP.NET Core" in matched else ["Java"] if "Spring Boot" in matched else []
-    for core in related_first + ["Java", "Python", "C#", "SQL"]:   # pad with core languages from the CV
+    related = {"ASP.NET Core": "C#", "Spring Boot": "Java", "Flask": "Python", "Django": "Python",
+               "Laravel": "PHP", "Express": "JavaScript", "React": "JavaScript"}
+    related_first = [related[s] for s in matched if s in related]
+    # pad with your core skills (profile.yaml email_core_skills, else the first skills on your CV)
+    core = list(profile.get("email_core_skills") or order[:4])
+    for extra in related_first + core:
         if len(matched) >= 4:
             break
-        if core not in matched:
-            matched.append(core)
-    matched = matched[:5]
+        if extra in order and extra not in matched:      # never a skill that is not on the CV
+            matched.append(extra)
+    matched = [{"Microservices": "microservices"}.get(s, s) for s in matched[:5]]
+    if not matched:
+        return "I have built several projects during my degree, working both individually and in teams."
     return f"I have hands-on experience with {_join(matched)} through my university and team projects."
 
 
@@ -81,6 +87,9 @@ def compose(profile: dict, job: Job, paragraphs: str = "") -> tuple[str, str]:
     subject = subject_tpl.format(**fields)
     body = body_tpl.format(**fields)
     body = re.sub(r"[ \t]+\n", "\n", body)
+    # signature lines like "{linkedin} | {github}" when one of them is empty
+    body = "\n".join(re.sub(r"^\s*\|\s*|\s*\|\s*$", "", ln) if "|" in ln else ln for ln in body.split("\n"))
+    body = re.sub(r"\n{3,}", "\n\n", body).rstrip()
     if tailored:
         body = body.replace(_SLOT, paragraphs.strip())
     return subject, body

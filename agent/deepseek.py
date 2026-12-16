@@ -1,8 +1,10 @@
-"""DeepSeek API client - writes the CV summaries / orders and the letter paragraphs (the "creator").
+"""DeepSeek API client - writes the tailored CVs (new order + Summary) and nothing else.
 
+Cover letters are never written by DeepSeek: Gemini writes and checks those (agent/writer.py).
 Uses DeepSeek's OpenAI-style chat endpoint with JSON output. Needs DEEPSEEK_API_KEY in .env.
 DeepSeek is prepaid: when the balance runs out the API answers 402 and nothing more is charged.
-Gemini (free) takes over whenever DeepSeek can't be used, and every text is still checked.
+When DeepSeek can't be used (no key, key rejected, balance empty), CVs are NOT tailored by anyone
+else - the base CV is used unchanged. Gemini only ever checks what DeepSeek wrote.
 """
 from __future__ import annotations
 
@@ -26,7 +28,8 @@ class DeepSeekStopped(RuntimeError):
 
 class DeepSeekClient:
     def __init__(self, settings: dict):
-        cfg = settings.get("creator", {}) or {}
+        # settings.yaml -> cv_writer: (older copies call it creator:)
+        cfg = settings.get("cv_writer") or settings.get("creator") or {}
         self.provider = str(cfg.get("provider", "deepseek")).lower()
         self.model = cfg.get("model", "deepseek-v4-pro")
         self.thinking = bool(cfg.get("thinking", True))
@@ -35,7 +38,7 @@ class DeepSeekClient:
         self.api_key = os.environ.get("DEEPSEEK_API_KEY", "").strip()
         self.stop_reason = ""
         if self.provider != "deepseek":
-            self.stop_reason = f"creator provider is '{self.provider}' in settings.yaml"
+            self.stop_reason = f"cv_writer provider is '{self.provider}' in settings.yaml (DeepSeek turned off)"
         elif not self.api_key:
             self.stop_reason = "DEEPSEEK_API_KEY is missing in the .env file"
         self.session = requests.Session()

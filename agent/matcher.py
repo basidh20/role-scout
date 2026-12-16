@@ -30,7 +30,8 @@ def _compile(patterns):
 
 
 # ---------- remote / hybrid ----------
-# Fully remote internships are dropped. Hybrid ones are kept (you still go to the office).
+# Fully remote internships are dropped (settings.yaml -> filters: skip_fully_remote).
+# Hybrid ones are kept (you still go to the office).
 HYBRID_RE = re.compile(r"\bhybrid\b", re.I)
 REMOTE_FIELD_RE = re.compile(r"\b(remote|work[\s-]*from[\s-]*home|wfh|anywhere)\b", re.I)
 REMOTE_TEXT_RES = [re.compile(p, re.I) for p in (
@@ -43,8 +44,24 @@ REMOTE_TEXT_RES = [re.compile(p, re.I) for p in (
 )]
 
 
+_SKIP_REMOTE: bool | None = None
+
+
+def _skip_remote() -> bool:
+    global _SKIP_REMOTE
+    if _SKIP_REMOTE is None:
+        try:
+            from .config import load_settings
+            _SKIP_REMOTE = bool((load_settings().get("filters") or {}).get("skip_fully_remote", True))
+        except Exception:
+            _SKIP_REMOTE = True
+    return _SKIP_REMOTE
+
+
 def remote_reason(job: Job) -> str:
-    """Why the job looks fully remote ('' when it is on-site, hybrid or unknown)."""
+    """Why the job looks fully remote ('' when it is on-site, hybrid or unknown, or the filter is off)."""
+    if not _skip_remote():
+        return ""
     fields = " ".join([job.title or "", job.location or "", job.job_type or ""])
     text = f"{fields}\n{job.description or ''}"
     if HYBRID_RE.search(text):
@@ -68,7 +85,9 @@ class Matcher:
     def __init__(self, profile: dict):
         self.skills = {k: _compile(v) for k, v in profile["skills"].items()}
         self.secondary = {k: _compile(v) for k, v in profile.get("secondary_skills", {}).items()}
-        self.other = {k: _compile(v) for k, v in profile.get("other_tech", {}).items()}
+        skill_names = " | ".join(list(profile["skills"]) + list(profile.get("secondary_skills") or {}))
+        self.other = {k: regs for k, regs in ((k, _compile(v)) for k, v in (profile.get("other_tech") or {}).items())
+                      if not any(r.search(skill_names) for r in regs)}     # a CV skill is never "other"
         self.roles = {k: _compile(v) for k, v in profile["roles"].items()}
         self.intern = _compile(profile["internship_terms"])
         self.exclude = _compile(profile.get("exclude_title_terms", []))

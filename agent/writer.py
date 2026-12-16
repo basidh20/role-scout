@@ -1,9 +1,13 @@
 """Writes the two middle paragraphs of each application letter with Google's Gemini API,
 tailored to the job ad, and checks them hard before they are ever used.
 
+Who does what:         Gemini WRITES every cover letter, then Gemini CHECKS it (agent/checker.py:
+                       every sentence must be backed by a quote from your CV). DeepSeek is never
+                       used for letters - it only writes the tailored CVs (agent/cv_tailor.py).
 What Gemini is given:  the job title, the company name and the ad text, plus a short
                        facts sheet built from config/profile.yaml (degree, skills,
-                       project sentences, letter_facts). Nothing else: no phone, email,
+                       project sentences, letter_facts) and the CV version for the job
+                       (without contact details or referees). Nothing else: no phone, email,
                        links, CV file, student ID or past applications.
 What Gemini can do:    return text, nothing more. It cannot send, browse or open files.
                        This code checks the text, wraps it in the fixed greeting,
@@ -30,7 +34,7 @@ from .models import Job
 log = logging.getLogger("writer")
 
 API_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-PROMPT_VERSION = "3"          # 3 = writer and checker also see the full CV version for the job          # bump to make every saved draft be written again
+PROMPT_VERSION = "4"          # bump to make every saved draft be written again (4 = Gemini writes every letter)
 DEFAULT_MODELS = ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-flash-latest"]
 
 RULES = """You write the middle part of a job application email for a university student applying for an internship. Write in the applicant's own voice (first person, "I").
@@ -43,7 +47,7 @@ HARD RULES
 1. Use only facts written in APPLICANT FACTS. Never invent or exaggerate skills, tools, projects, roles, results, numbers, length of experience, grades, awards, employers, dates or availability.
 2. If the job asks for something that is not in APPLICANT FACTS, do not claim it and do not name that technology. You may say once, briefly, that the applicant is keen to learn the tools the team uses.
 3. The email must read as written personally by the applicant. Never mention agents, automation of the application, bots, language models, ChatGPT, Gemini, Claude, prompts, templates, or how the email was written or sent. Never use the word "agent".
-4. Do not discuss AI or machine learning unless the job itself is an AI/ML role. Naming the AI/ML Engineer certifications from APPLICANT FACTS as a credential is allowed.
+4. Do not discuss AI or machine learning unless the job itself is an AI/ML role. Naming an AI/ML certification listed in APPLICANT FACTS as a credential is allowed.
 5. Do not write a greeting, subject line, closing, thanks, signature, contact details, or any mention of the CV or attachments. Those are added separately.
 6. No placeholders, brackets, markdown, bullet points, emojis, links, email addresses or phone numbers.
 7. Tone: polite, professional, warm, confident but modest. Plain British English. No flattery or cliches (for example "thrilled", "dream job", "perfect fit", "rockstar").
@@ -133,7 +137,8 @@ class LetterWriter:
         self.min_chars = int(cfg.get("min_job_text_chars", 250))
         self.attempts = max(1, int(cfg.get("attempts_per_job", 2)))
         self.facts = self._facts_sheet(profile)
-        self.allowed_ai_phrases = ["AI/ML Engineer"]
+        # AI/ML certificate names that may be named even for non-AI roles (profile.yaml -> ai_credentials)
+        self.allowed_ai_phrases = [str(p) for p in (profile.get("ai_credentials") or []) if str(p).strip()]
         self.not_on_cv = self._tech_not_on_cv(profile)
         self.stop_reason = ""
         if not self.enabled:
@@ -143,12 +148,9 @@ class LetterWriter:
         self._last_call = 0.0
         self._good_model = ""
         self.session = requests.Session()
-        # the creator writes (DeepSeek), Gemini takes over when it can't; the checker double-checks
+        # Gemini writes the letter (self._call), then Gemini fact-checks it (self.checker)
         from .checker import Checker
-        from .deepseek import DeepSeekClient
-        self.deepseek = DeepSeekClient(settings)
         self.checker = Checker(settings, self)
-        self.creator_note = ""                 # set when DeepSeek was skipped for this run
 
     # ---------------- what the model is allowed to see ----------------
     @staticmethod
@@ -219,7 +221,7 @@ class LetterWriter:
         return clean[: self.max_chars], flagged
 
     def fingerprint(self, job: Job, company: str, title: str) -> str:
-        raw = "\x1f".join([PROMPT_VERSION, self.deepseek.model, ",".join(self.models), self.facts_for(job), title, company,
+        raw = "\x1f".join([PROMPT_VERSION, ",".join(self.models), self.facts_for(job), title, company,
                            job.description or ""])
         return hashlib.sha1(raw.encode("utf-8")).hexdigest()[:16]
 
@@ -374,30 +376,6 @@ class LetterWriter:
             raise ValueError("answer had no paragraphs list")
         return paras
 
-    # ---------------- the creator: DeepSeek first, Gemini when DeepSeek can't be used ----------------
-    def create(self, prompt: str, system: str, schema: dict, obj_parse, example_json: str,
-               max_tokens: int = 4096, temperature: float | None = None):
-        """Returns (parsed answer, model label). DeepSeek writes; on trouble Gemini writes instead."""
-        from .deepseek import DeepSeekStopped
-        ok, why = self.deepseek.ready()
-        if ok:
-            self.creator_note = ""
-            try:
-                obj = self.deepseek.call(prompt, system, example_json, max_tokens=max(8000, max_tokens * 4))
-                return obj_parse(obj), self.deepseek.label
-            except DeepSeekStopped as e:
-                self.creator_note = f"{e} - Gemini wrote instead"
-                log.warning("DeepSeek stopped: %s", e)
-            except (RuntimeError, ValueError) as e:
-                self.creator_note = f"DeepSeek unavailable ({e}) - Gemini wrote instead"
-                log.warning("DeepSeek failed, using Gemini: %s", e)
-        elif self.deepseek.provider == "deepseek" and not self.creator_note:
-            self.creator_note = f"{why} - Gemini wrote instead"
-        if self.stop_reason:
-            raise RuntimeError(self.stop_reason)
-        return self._call(prompt, system=system, schema=schema, parse=lambda d: obj_parse(self.json_of(d)),
-                          max_tokens=max_tokens, temperature=temperature)
-
     # ---------------- main entry ----------------
     def write(self, job: Job, company: str, title: str) -> Letter:
         fp = self.fingerprint(job, company, title)
@@ -421,8 +399,9 @@ class LetterWriter:
         unchecked = None
         for attempt in range(self.attempts):
             try:
-                paras, model = self.create(prompt + feedback, RULES, None, self._paras_of,
-                                           '{"paragraphs": ["first paragraph ...", "second paragraph ..."]}')
+                # Gemini writes the letter (never DeepSeek)
+                paras, model = self._call(prompt + feedback, system=RULES, max_tokens=4096,
+                                          parse=lambda d: self._paras_of(self.json_of(d)))
             except RuntimeError as e:
                 return Letter(note=f"Standard letter: {e}" + warn, fingerprint=fp, temporary=True)
             except ValueError as e:
@@ -430,13 +409,14 @@ class LetterWriter:
                 continue
             text, problems = self.check(paras, job, company, title, ad_text, facts)
             if not problems:
+                # ...then Gemini checks it: every sentence must be backed by your CV
                 verdict = self.checker.check(text, facts, ad_text, self._skill_terms(),
                                              ignore=[title, company, job.title, job.company])
                 if not verdict.checked:
                     if self.checker.if_unavailable == "use_unchecked":
                         return Letter(paragraphs=text, source="tailored", model=model, fingerprint=fp,
                                       note="; ".join(x for x in [f"Written by {model}, NOT CHECKED ({verdict.note})",
-                                                                 self.creator_note, warn.strip(" |")] if x))
+                                                                 warn.strip(" |")] if x))
                     unchecked = verdict.note
                     break
                 if verdict.ok:
@@ -444,7 +424,7 @@ class LetterWriter:
                              verdict.model, attempt + 1)
                     note = f"Written by {model}, checked by {verdict.model} ({verdict.sentences} sentences)"
                     return Letter(paragraphs=text, source="tailored", model=model, fingerprint=fp,
-                                  note="; ".join(x for x in [note, self.creator_note, warn.strip(" |")] if x))
+                                  note="; ".join(x for x in [note, warn.strip(" |")] if x))
                 problems = [f"the fact-checker rejected it: {p}" for p in verdict.problems[:4]]
             last_problem = "; ".join(problems)
             log.info("Letter for %s rejected (try %d): %s", job.key, attempt + 1, last_problem)

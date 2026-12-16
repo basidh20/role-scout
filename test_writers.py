@@ -1,4 +1,5 @@
-"""Test run of the writer (DeepSeek) + fact-checker (Gemini) on real job ads. Sends nothing.
+"""Test run of the writers + fact-checker on real job ads. Sends nothing.
+DeepSeek writes the CV summaries, Gemini writes the letters, Gemini fact-checks both.
 
   python test_writers.py            -> 10 recent ads with enough text, CV summary + letter for each
   python test_writers.py --n 5      -> fewer ads
@@ -64,7 +65,11 @@ def main() -> int:
     ds = DeepSeekClient(settings)
     ok, why = ds.ready()
     bal_before = ds.balance() if ok else ""
-    print(f"Writer: {ds.label if ok else 'Gemini (' + why + ')'}" + (f" | balance {bal_before}" if bal_before else ""))
+    letter_model = ((settings.get("letter_writer") or {}).get("models") or ["gemini"])[0]
+    cv_writer = ds.label if ok else f"none - base CV unchanged ({why})"
+    print(f"CV writer: {cv_writer}" + (f" (balance {bal_before})" if bal_before else "")
+          + f" | letter writer: Gemini {letter_model} | checker: Gemini")
+
 
     # record every writer call and every checker verdict
     import threading
@@ -98,6 +103,10 @@ def main() -> int:
     db = JobDB()
     picker = CvPicker(profile)
     ads = pick_ads(db, picker, args.n)
+    if not ads:
+        print("No saved job ads with enough text yet - run run_search.bat first, then try this again.")
+        db.close()
+        return 0
     results = [None] * len(ads)
     print(f"Testing {len(ads)} ads (CV summary + letter each), {args.workers} at a time. "
           "About 2-5 minutes per ad.\n")
@@ -153,7 +162,8 @@ def main() -> int:
     rejections = [(r, k, e) for r in results for k in ("cv", "letter")
                   for e in r.get(k, {}).get("events", []) if e["what"] == "checker" and e.get("checked") and not e["ok"]]
     lines = [f"Writer + fact-checker test {stamp}",
-             f"Writer: {ds.label if ok else 'Gemini'} | checker: {settings.get('checker', {}).get('models', ['?'])[0]}",
+             f"CV writer: {cv_writer} | letter writer: Gemini {letter_model} | "
+             f"checker: {settings.get('checker', {}).get('models', ['?'])[0]}",
              f"DeepSeek balance before: {bal_before or '?'}  after: {bal_after or '?'}", "",
              f"CV summaries rewritten and passed: {count('cv', lambda c: c.get('summary_changed'))}/{len(results)}",
              f"Letters tailored and passed:       {count('letter', lambda l: l.get('source') == 'tailored')}/{len(results)}",
