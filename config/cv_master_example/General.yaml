@@ -1,0 +1,80 @@
+# EXAMPLE ONLY - a made-up student. setup_cv.bat makes your real file (config\cv_master\General.yaml)
+# from your CV PDF. If you'd rather do it by hand: copy this file to config\cv_master\General.yaml,
+# replace everything with your own CV, keep the same structure, and run  preview_cv.bat
+# to see how it prints. Section types: summary, education, skills, projects, entries, certs, text, references.
+name: Kavindi Fernando
+headline: Computer Science Undergraduate
+contact:
+- text: Colombo, Sri Lanka
+- text: +94 77 000 0000
+- text: kavindi.example@gmail.com
+- text: linkedin.com/in/kavindi-example
+  url: https://www.linkedin.com/in/kavindi-example
+- text: github.com/kavindi-example
+  url: https://github.com/kavindi-example
+sections:
+- title: SUMMARY
+  type: summary
+  text: Computer Science undergraduate at Example University seeking a Software Engineering role. Builds web
+    applications with Java, Spring Boot, React and MySQL, and has tested REST APIs with Postman in team projects run
+    with Agile sprints.
+- title: EDUCATION
+  type: education
+  items:
+  - title: BSc (Hons) in Computer Science, Example University
+    date: 2024 - Expected 2028
+    lines:
+    - text: 'GPA: 3.5 / 4.0'
+    - label: Relevant Coursework
+      text: Data Structures and Algorithms, Database Systems, Software Engineering
+- title: TECHNICAL SKILLS
+  type: skills
+  groups:
+  - name: Programming Languages
+    items: [Java, Python, JavaScript, SQL]
+  - name: Frameworks
+    items: [Spring Boot, React]
+  - name: Databases
+    items: [MySQL]
+  - name: Tools
+    items: [Git, Postman, Docker]
+  - name: Soft Skills
+    items: [Communication, Teamwork]
+- title: PROJECTS
+  type: projects
+  items:
+  - title: LibraryHub - Library Management System
+    date: Feb 2026 - May 2026
+    context: Software Engineering module, team of 4
+    tech: [Java, Spring Boot, React, MySQL]
+    bullets:
+    - Developed the book loan and return REST APIs with Spring Boot and MySQL.
+    - Tested the APIs with Postman collections before each sprint review.
+  - title: WeatherNow - Weather Dashboard
+    date: Aug 2025 - Sep 2025
+    context: Personal project
+    tech: [JavaScript, React]
+    bullets:
+    - Built a React dashboard that shows a 5-day forecast from a public weather API.
+- title: LEADERSHIP AND ACTIVITIES
+  type: entries
+  items:
+  - title: Treasurer, Example University Computing Society
+    date: 2025 - Present
+    bullets:
+    - Managed the society budget for four student events.
+- title: CERTIFICATIONS
+  type: certs
+  items:
+  - title: Example Cloud Fundamentals
+    date: Jan 2026
+- title: LANGUAGES
+  type: text
+  text: English (Fluent), Sinhala (Native)
+- title: REFERENCES
+  type: references
+  people:
+  - - Dr. Example Lecturer
+    - Senior Lecturer
+    - Example University
+    - +94 11 000 0000 | lecturer@example.edu

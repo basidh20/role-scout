@@ -8,9 +8,11 @@ __pycache__/
 
 # --- CVs and personal details (never share) ---
 cv/
-my_cv/
+my_cv/*
+!my_cv/PUT_YOUR_CV_HERE.txt
 config/cv_master/
 config/profile.yaml
+config/old/
 *.pdf
 *.doc
 *.docx

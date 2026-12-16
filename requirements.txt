@@ -6,3 +6,4 @@ playwright>=1.44
 winotify>=1.1
 pytesseract>=0.3.10
 pillow>=10.0
+pypdf>=4.0

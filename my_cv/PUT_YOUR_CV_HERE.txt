@@ -1,0 +1,10 @@
+Put your CV here as a PDF, then double-click setup_cv.bat.
+
+- One CV is enough: call it General.pdf (any name works if it is the only PDF here).
+- Have different versions for different roles? Add them as SE.pdf, QA.pdf, DevOps.pdf or BA.pdf.
+  The job title then decides which one is sent.
+- It must be a normal (text) PDF exported from Word / Google Docs / Canva, not a scanned picture.
+
+Nothing else in this folder is ever uploaded to GitHub (.gitignore).
+
+After setup_cv.bat runs, read IMPORT_REPORT.txt (it appears in this folder).

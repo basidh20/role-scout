@@ -1,0 +1,161 @@
+# ---------------------------------------------------------------
+# TEMPLATE - setup.bat copies this file to config\profile.yaml. Edit profile.yaml, not this file.
+#
+# ABOUT YOU - filled in by setup_cv.bat from your CV (my_cv folder).
+# Check it after setup_cv.bat has run, and edit freely.
+# Running setup_cv.bat again rewrites this top part (the old file is
+# saved in config\old first). Everything below the JOB SEARCH RULES
+# line is never touched by setup_cv.bat.
+# ---------------------------------------------------------------
+
+name: ""                    # as on your CV, e.g. "K. A. Nimal Perera"
+email: ""                   # the Gmail address that sends your applications
+phone: ""
+linkedin: ""                # e.g. linkedin.com/in/your-name  (leave "" if you have none)
+github: ""                  # e.g. github.com/your-name        (leave "" if you have none)
+degree: ""                  # e.g. "BSc (Hons) in Computer Science"
+university: ""              # e.g. "Sri Lanka Institute of Information Technology (SLIIT)"
+university_short: ""        # e.g. "SLIIT" - must appear in every tailored CV summary
+year_of_study: ""           # e.g. "third-year"
+summary_opening: ""         # first words of every tailored CV summary, e.g. "Computer Science undergraduate at SLIIT"
+ai_credentials: []          # AI/ML certificate names that may be named even for non-AI jobs
+
+# Which CV is sent. setup_cv.bat lists the CVs it imported.
+cv:
+  send_as: ""               # the file name employers see, e.g. "Nimal_Perera_CV.pdf"
+  files: {}
+  priority: []
+  default: General
+
+# Sentences for the STANDARD letter (used only when Gemini can't write a tailored one).
+project_lines: []
+
+# Extra facts the tailored letters may use (one short line each, only things on your CV).
+# Do NOT put phone/email/links here.  Example:  - "Member of the IEEE Student Branch"
+letter_facts: []
+
+# Your technical skills and the patterns used to spot them in job ads.
+skills: {}
+email_exclude_skills: []
+email_core_skills: []
+secondary_skills: {}
+
+# ===================== JOB SEARCH RULES =====================
+# setup_cv.bat never changes anything below this line. Edit to taste.
+
+# ---------------------------------------------------------------
+# Which of your CVs goes to which job (only matters if you have more than one CV:
+# my_cv\SE.pdf, QA.pdf, DevOps.pdf, BA.pdf next to General.pdf).
+# The JOB TITLE decides: every CV type whose words are in the title is a
+# candidate and the first one in cv: priority wins. Otherwise the default CV goes.
+# ---------------------------------------------------------------
+cv_rules:
+  title_terms:
+    SE:      ['\bsoftware engineer(?!\w*\s+in\s+test)', '\bdevelopers?\b', '\bprogrammers?\b', '\bprogramming\b',
+              '\b(web|app|application|mobile|software|game|systems?) development\b', '\bapplications? engineer',
+              '\bmobile app', '\bfull[\s-]?stack\b',
+              '\bback[\s-]?end\b(?!\s+(operations?|office|support))', '\bfront[\s-]?end\b(?!\s+(operations?|office|support))']
+    DevOps:  ['\bdevops\b', '\bdevsecops\b', '\bmlops\b', '\bcloud\b', '\bsre\b', '\bsite reliability\b',
+              '\binfrastructure\b', '\bplatform engineer']
+    QA:      ['\bqa\b', '\bquality assurance\b', '\bsqa\b', '\btest(ing|ers?)?\b', '\bsdet\b',
+              '\bengineer\w*\s+in\s+test\b', '\bquality engineer', '\b(test|qa)\s+automation\b',
+              '\bautomation\s+(engineer|engineering|tester|testing)\b']
+    BA:      ['\bbusiness\s+(systems?\s+)?analy', '(?-i:\bBAs?\b)']
+    General: ['\bai\b', '\bartificial intelligence\b', '\bmachine learning\b', '\bml\b', '\bdeep learning\b',
+              '\bdata\b', '\bnlp\b', '\bcomputer vision\b', '\bllms?\b']
+  # These count for SE only when no DevOps/QA/BA word is in the title:
+  # "Software Intern" -> SE, but "Software QA Intern" -> QA.
+  weak_title_terms:
+    SE:      ['\bsoftware\b', '\bweb\b', '\bmobile\b']
+  # Business Analyst jobs are only kept and applied to when the ad mentions
+  # one of these (or "IT" in capitals in a sentence). Set to [] to turn this rule off.
+  ba_type: BA
+  ba_needs_any_of: ['\bcomputer science\b', '\binformation technology\b', '\bICT\b', '\bcomputing\b',
+                    '\binformation systems?\b', '\bsoftware engineering\b']
+
+# ---------------------------------------------------------------
+# Common tech that is NOT on your CV (anything that IS on your CV is
+# ignored here automatically). Shown in the tracker as "Other skills
+# they ask for", and a tailored letter that names one is rejected.
+# ---------------------------------------------------------------
+other_tech:
+  Java: ['\bjava\b(?!\s*script)', '\bj2ee\b']
+  Python: ['\bpython\b']
+  C#: ['C#', '\bc\s*sharp\b']
+  C++: ['c\+\+', '\bcpp\b']
+  JavaScript: ['\bjavascript\b', '\bes6\b']
+  TypeScript: ['\btypescript\b']
+  PHP: ['\bphp\b', '\blaravel\b']
+  Go: ['\bgolang\b']
+  Kotlin: ['\bkotlin\b']
+  Ruby: ['\bruby\b', '\brails\b']
+  Rust: ['\brust\b']
+  Scala: ['\bscala\b']
+  Swift / iOS: ['\bswift\b', '\bios\b']
+  Android: ['\bandroid\b']
+  Flutter / Dart: ['\bflutter\b', '\bdart\b']
+  React Native: ['\breact native\b']
+  React: ['\breact(\.?js)?\b(?!\s+native)']
+  Angular: ['\bangular\b']
+  Vue: ['\bvue(\.?js)?\b']
+  Next.js: ['\bnext\.?js\b']
+  Node.js: ['\bnode\.?js\b', '\bnodejs\b']
+  Express: ['\bexpress\.?js\b']
+  Spring Boot: ['\bspring\s*(boot|framework|mvc)\b']
+  .NET: ['asp\.net', '\.net\b', '\bdotnet\b']
+  Django: ['\bdjango\b']
+  Flask: ['\bflask\b']
+  FastAPI: ['\bfastapi\b']
+  MySQL: ['\bmysql\b']
+  PostgreSQL: ['\bpostgres(ql)?\b']
+  MongoDB: ['\bmongo(db)?\b']
+  SQL Server: ['\bsql\s*server\b', '\bmssql\b']
+  Oracle: ['\boracle\b']
+  Redis: ['\bredis\b']
+  Firebase: ['\bfirebase\b']
+  Docker: ['\bdocker\b']
+  Kubernetes: ['\bkubernetes\b', '\bk8s\b']
+  Terraform: ['\bterraform\b']
+  Ansible: ['\bansible\b']
+  Jenkins: ['\bjenkins\b']
+  AWS: ['\baws\b', '\bamazon web services\b']
+  Azure: ['\bazure\b']
+  GCP: ['\bgcp\b', '\bgoogle cloud\b']
+  Selenium: ['\bselenium\b']
+  Cypress / Playwright: ['\bcypress\b', '\bplaywright\b']
+  JMeter: ['\bjmeter\b']
+  Postman: ['\bpostman\b']
+  Kafka: ['\bkafka\b']
+  Power BI / Tableau: ['\bpower\s*bi\b', '\btableau\b']
+  SAP / ABAP: ['\bsap\b', '\babap\b']
+  Salesforce: ['\bsalesforce\b']
+  TensorFlow / PyTorch: ['\btensorflow\b', '\bpytorch\b']
+  HTML / CSS: ['\bhtml5?\b', '\bcss3?\b']
+  Figma: ['\bfigma\b']
+
+# ---------------------------------------------------------------
+# Role types you want. Matched against the job title first, then the description.
+# Delete a line to stop seeing that kind of job.
+# ---------------------------------------------------------------
+roles:
+  Software Engineering: ['\bsoftware\b', '\bdeveloper\b', '\b(web|app|application|mobile|software|game|systems?) development\b', '\bprogrammer\b', '\bprogramming\b', '\bapplication(s)? engineer', '\bmobile app', '\bweb\b', '\bsoftware engineer']
+  QA / Testing:         ['\bqa\b', '\bquality assurance\b', '\bsqa\b', '\btest(ing|er)?\b', '\bautomation\b']
+  DevOps / Cloud:       ['\bdevops\b', '\bdevsecops\b', '\bcloud\b', '\bsre\b', '\bsite reliability\b', '\binfrastructure\b', '\bplatform engineer']
+  AI / ML:              ['\bai\b', '\bartificial intelligence\b', '\bmachine learning\b', '\bml\b', '\bdata scien', '\bdeep learning\b', '\bnlp\b', '\bcomputer vision\b', '\bllm\b']
+  Full Stack:           ['\bfull[\s-]?stack\b']
+  Backend:              ['\bback[\s-]?end\b']
+  Frontend:             ['\bfront[\s-]?end\b', '\bui\s*/\s*ux engineer\b', '\breact developer\b']
+  Business Analysis:    ['\bbusiness\s+(systems?\s+)?analy', '(?-i:\bBAs?\b)']
+
+# JOB LEVEL: a title must contain one of these words, or the job is left out.
+# Replace them to look for another level, e.g. ['\bjunior\b', '\bassociate\b', '\bgraduate\b']
+internship_terms: ['\bintern\b', '\binterns\b', '\binternships?\b']
+
+# Titles containing these are always dropped.
+exclude_title_terms: ['\bsenior\b', '\bsnr\b', '\blead\b', '\bmanager\b', '\bhead\b', '\bprincipal\b', '\barchitect\b', '\bdirector\b']
+
+# Titles containing these are kept but flagged ("mixed level").
+flag_title_terms: ['\bjunior\b', '\bassociate\b', '\btrainee\b', '\bexecutive\b']
+
+# Titles clearly outside tech. Dropped unless the title also matches one of your roles above.
+non_tech_title_terms: ['\bsales\b', '\bmarketing\b', '\bhr\b', '\bhuman resources?\b', '\bfinance\b', '\baccount', '\blegal\b', '\bprocurement\b', '\bpackaging\b', '\bfacilities\b', '\bmerchandis', '\bsupply chain\b', '\blogistics\b', '\baudit\b', '\bpayment operations\b', '\bcustomer\b', '\bmechanical\b', '\belectrical\b', '\bcivil\b', '\bchemical\b', '\bgraphic\b', '\bcontent\b', '\bbusiness development\b']

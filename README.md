@@ -2,6 +2,8 @@
 
 Finds entry-level software (and BA) roles that fit your CV on **topjobs.lk**, **xpress.jobs**, **rooster.jobs** and **itpro.lk** whenever you run a search, lists them in an Excel tracker, applies to the ones you mark **Y**, and tracks the replies.
 
+**New here?** Follow **[SETUP.md](SETUP.md)** to set it up with your own CV and accounts.
+
 ## How you use it
 
 1. Double-click `run_search.bat`. It updates the Excel tracker in the project folder (new jobs are blue, at the top), saves a snapshot in `reports\search_<date>.xlsx`, and checks Gmail for replies. Takes about 2-3 minutes.
@@ -14,9 +16,12 @@ Finds entry-level software (and BA) roles that fit your CV on **topjobs.lk**, **
 
 | Double-click | What it does |
 |---|---|
+| `setup.bat` | One-time setup: installs what it needs and creates your `.env` and profile |
+| `setup_cv.bat` | Reads your CV from the `my_cv` folder. Run it again when your CV changes |
+| `preview_cv.bat` | Prints your base CVs so you can check them |
 | `run_search.bat` | New jobs + reply check + tracker update |
 | `test_writers.bat` | Test run of the CV writer (DeepSeek), letter writer (Gemini) and fact-checker (Gemini) on 10 real ads; sends and changes nothing (report in `reports\writer_test_*.txt`) |
-| `generateCV.bat` | Makes the tailored CV for each Y job so you can check it (`--regenerate` = fresh versions, `--masters` = print your 5 base CVs) |
+| `generateCV.bat` | Makes the tailored CV for each Y job so you can check it (`--regenerate` = fresh versions) |
 | `preview_emails.bat` | Builds the emails / ITPro forms for your Y jobs, sends nothing |
 | `apply.bat` | Applies to your Y jobs (asks once) |
 | `assist.bat` | Walks you through the jobs you have to apply for yourself |
@@ -53,6 +58,7 @@ Every script also reads and writes `data\jobs.db`, which is left out of the diag
 
 | Part | Files | What it does |
 |---|---|---|
+| **Setup** | `import_cv.py`, `setup.bat`, `setup_cv.bat` | Creates your own settings files and turns your CV PDF into the text format the rest of the code uses |
 | **Entry points** | `search.py`, `generate_cv.py`, `apply.py`, `check_replies.py`, `followup.py`, `test_writers.py` | One script per step, each started by a `.bat` file |
 | **Site scrapers** | `agent\sites\` (`topjobs.py`, `xpress.py`, `rooster.py`, `itpro.py`, `common.py`) | One file per job site. Each returns the same `Job` object, so the rest of the code does not care where a job came from |
 | **Matching and ranking** | `agent\matcher.py`, `ranker.py`, `fit.py` | Rule-based Match %, Pick % learned from your Y/N choices, and the Gemini fit check |
@@ -116,7 +122,7 @@ On topjobs, ads with an "Apply by email" button include the employer's applicati
 
 ## Which CV is sent
 
-There are five CVs, one per folder: `cv\SE`, `cv\DevOps`, `cv\QA`, `cv\BA`, `cv\General` (each holds `Basidh_Nizam_CV.pdf`). The **job title** decides which one goes; the tracker's **CV to send** column shows the choice for every job.
+You can use one CV for everything (General) or up to five versions: SE, DevOps, QA, BA and General. The **job title** decides which one goes, and General is used when there is no matching version; the tracker's **CV to send** column shows the choice for every job.
 
 | Title says | CV |
 |---|---|
@@ -128,10 +134,10 @@ There are five CVs, one per folder: `cv\SE`, `cv\DevOps`, `cv\QA`, `cv\BA`, `cv\
 
 - **Several roles in one title:** SE first, then DevOps, then QA, then BA ("AI / Software Engineer" gets SE, "QA / DevOps Engineer" gets DevOps).
 - A bare "software" or "web" only counts for SE when no DevOps/QA/BA word is there, so "Software QA" gets QA.
-- The employer always receives the file as `Basidh_Nizam_CV.pdf`, whichever version is sent.
-- `apply.bat` checks all five CVs first. If one is missing, empty, not a PDF or over 3 MB, it stops and sends nothing.
+- The employer always receives the file under the same name, whichever version is sent (`send_as` in `config\profile.yaml`, e.g. `Nimal_Perera_CV.pdf`).
+- `apply.bat` checks every CV listed in your profile first. If one is missing, empty, not a PDF or over 3 MB, it stops and sends nothing.
 - For jobs you apply to yourself, the application report says which CV to upload.
-- The words used are in the `cv:` section of `config\profile.yaml` if you want to change them.
+- The words used are in the `cv_rules:` section of `config\profile.yaml` if you want to change them.
 
 ## Who writes and who checks (DeepSeek + Gemini)
 
@@ -154,18 +160,18 @@ There are five CVs, one per folder: `cv\SE`, `cv\DevOps`, `cv\QA`, `cv\BA`, `cv\
 
 ## CVs tailored to each job (generateCV.bat)
 
-Each Y job gets its own copy of the right base CV (SE / DevOps / QA / BA / General - chosen by the job title as below), rearranged by DeepSeek so what the ad asks for comes first. Example: an ad that stresses Java gets Java first in Programming Languages, the Java project (C&C Mart) moved up, and a Summary that leads with Java and Spring Boot.
+Each Y job gets its own copy of the right base CV (SE / DevOps / QA / BA / General - chosen by the job title as below), rearranged by DeepSeek so what the ad asks for comes first. Example: an ad that stresses Java gets Java first in Programming Languages, your Java project moved up, and a Summary that leads with Java and Spring Boot.
 
 - **What changes:** the order of the skill groups, of the skills inside each group, of the projects, of each project's Tech list and of its bullets; and the 3-4 line **Summary** is rewritten for the ad.
 - **What never changes:** the wording of every bullet and skill, dates, education, leadership, certifications, languages, references, your name and contact line. Nothing is added - not a skill, a tool, a number or a duty.
 - **Checks on every new summary** (failing twice means your original summary is kept): only technologies, numbers and facts that are on that CV; no "I/my"; no years of experience; no mention of AI tools, agents, prompts or how it was written; AI/ML only for AI/ML roles (or if your base summary already has it); no copied sentences from the ad; no links/emails/phones; 45-85 words and not longer than your original. If the new summary would push the CV to a second page, the original is kept.
-- **Where they go:** `cv\tailored\<date>_<company>_<title>\Basidh_Nizam_CV.pdf` and `changes.txt` (what moved, the summary before/after, and what the ad wants that is **not** on your CV - worth preparing for the interview). Employers still receive the file as `Basidh_Nizam_CV.pdf`.
+- **Where they go:** `cv\tailored\<date>_<company>_<title>\` holds the CV and `changes.txt` (what moved, the summary before/after, and what the ad wants that is **not** on your CV - worth preparing for the interview).
 - **3 CVs are made at the same time** (`parallel: 3` under `cv_tailor:` in settings) - same cost, about 3x faster, because most of the time is spent waiting for DeepSeek to think. The summary must name your university (`university_short` in `profile.yaml`) and starts with `summary_opening`. Jobs are listed as they finish, so the numbers come out in that order. Set it to 1 for one after another.
 - **Only NEW Y jobs get a CV from generateCV.bat.** Jobs already on your apply-yourself list are skipped, so no DeepSeek tokens go on old jobs. When you run `assist.bat` and reach one of them without an up-to-date CV, it asks: **Y** = make it now (1-3 minutes), **N** = not applying, Enter = skip for now. `generateCV.bat --all` still makes them all at once if you ever want that.
 - **apply.bat / assist.bat only send a generated CV.** A Y job without one - or with an out-of-date one, because the ad text or your master CV changed - is listed as "Not applying yet" and nothing is sent for it. The tracker's **CV to send** column says `tailored CV ready`, `run generateCV` or `CV out of date`.
 - **Ads too short to tailor** (image ads with no OCR text) get your base CV unchanged, marked in `changes.txt`.
 - **What DeepSeek (writer) and Gemini (checker) see:** the job title, company and ad text (emails, links, phone numbers and hidden instructions removed) and the CV content **without** your contact line and referees. DeepSeek returns only an order and a summary; the code builds the PDF.
-- **Your base CVs now live in `config\cv_master\<type>.yaml`** - the agent draws every CV from them (same fonts and layout as your PDFs, printed by Edge). When your CV changes, edit that file and run `generateCV.bat --masters` to see all five in `cv\master_preview\` (it warns if one no longer fits on one page). The PDFs in `cv\SE` etc. are kept as your originals.
+- **Your base CVs live in `config\cv_master\<type>.yaml`** - the agent draws every CV from them (in its own one-page layout, printed by Edge). When your CV changes, edit that file and run `preview_cv.bat` to see the result in `cv\master_preview\` (it warns if one no longer fits on one page). The PDFs in `cv\SE` etc. are kept as your originals.
 - **Old CVs are deleted by apply.bat:** folders in `cv\tailored` older than 30 days are removed when you run `apply.bat` (not the preview). Folders for jobs that replied with an **Interview or Assessment** are kept, so you still have the exact CV they saw. Change the days with `tailored_cv_keep_days` (0 = never delete). Email applications also keep a full copy with the CV attached in `reports\sent_emails`.
 - Settings: `cv_tailor:` in `config\settings.yaml`.
 
@@ -202,19 +208,19 @@ An ad page opened in the last 7 days is not opened again - its saved details are
 
 Fully remote jobs are left out of the tracker and never applied to, even if marked Y (`filters: skip_fully_remote` in settings). Hybrid ones are kept. A job counts as remote when its location/type says Remote, its title says Remote, or the ad says things like "Work mode: Remote", "fully remote", "remote role" (and does not say hybrid).
 
-## One-time setup
+## Setting it up
 
-1. **Gmail app password** (needed only for sending):
-   - Turn on 2-Step Verification for the Gmail account that will send, and put its address after `GMAIL_ADDRESS=` in `.env`.
-   - Go to https://myaccount.google.com/apppasswords and create one called "Role Scout".
-   - Copy `.env.example` to `.env` and paste the 16-letter password after `GMAIL_APP_PASSWORD=`.
-2. **DeepSeek API key** (writes the tailored CVs only): create an account at https://platform.deepseek.com, top up a few dollars, create an API key and paste it after `DEEPSEEK_API_KEY=` in `.env`. Without it your base CVs are sent unchanged.
-3. **Gemini API key** (writes and checks the letters, checks the CVs, fit check): create a key at https://aistudio.google.com/apikey and paste it after `GEMINI_API_KEY=` in `.env`. Without it the standard letter is used, new CV summaries are not used and the fit check is skipped.
-4. Run a search now: double-click `run_search.bat`.
+**[SETUP.md](SETUP.md)** is the full step-by-step guide. In short:
+
+1. Install Python 3.11 or newer and download this project.
+2. Run `setup.bat` and paste your Gmail app password, Gemini key and DeepSeek key into `.env`.
+3. Put your CV PDF in `my_cv` and run `setup_cv.bat`.
+4. Check the preview and `my_cv\IMPORT_REPORT.txt`.
+5. Run `run_search.bat`.
 
 ## Changing things
 
-- `config\profile.yaml`: your details, CV skills, role types, which job titles to keep or drop, the project sentences used in emails. **Update this when your CV changes**, and replace the PDF in the matching `cv\SE`, `cv\DevOps`, `cv\QA`, `cv\BA` or `cv\General` folder (keep the name `Basidh_Nizam_CV.pdf`).
+- `config\profile.yaml`: your details, CV skills, role types, which job titles to keep or drop, the project sentences used in emails. When your CV changes, replace the PDF in `my_cv` and run `setup_cv.bat` again.
 - `config\email_template.txt`: the email subject and body. Placeholders like `{company}` are filled in automatically.
 - `config\settings.yaml`: minimum match score, which site categories to check, email limits per run (15), delays, notifications, optional OCR.
 
@@ -230,7 +236,10 @@ Most topjobs ads are pictures. The agent reads them with Tesseract OCR (`C:\Prog
 | `reports\` | One report per search and per apply run, copies of every email and follow-up sent (`sent_emails\`), and letters for jobs you apply to yourself (`apply_yourself\`) |
 | `logs\agent.log` | What happened on each run (check here if something looks wrong) |
 | `data\jobs.db` | The agent's memory: jobs seen, applications, replies, follow-ups, generated CVs |
-| `config\cv_master\` | Your 5 base CVs as editable text - every tailored CV is built from these |
+| `.env` | Your passwords and keys. **Never share it** |
+| `my_cv\` | Your CV PDFs and the import report |
+| `config\profile.yaml` | Your details, skills and job search rules. Made from `config\profile.example.yaml` |
+| `config\cv_master\` | Your base CVs as editable text - every tailored CV is built from these |
 | `cv\tailored\` | One folder per Y job: the CV that will be sent + `changes.txt` |
 
 The code is in Git, so every change can be seen and undone. `.env`, your CVs, `config\profile.yaml`, the tracker, the database, reports and logs are kept out of it (`.gitignore`).

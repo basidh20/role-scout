@@ -29,7 +29,7 @@ def load_profile() -> dict:
     profile = _load_yaml("profile.yaml")
     if not str(profile.get("name") or "").strip() or not profile.get("skills"):
         raise SystemExit("\nconfig\\profile.yaml has no name or skills yet. Run setup_cv.bat first "
-                         "(it reads your CV PDF from the my_cv folder) - see README.md.")
+                         "(it reads your CV PDF from the my_cv folder) - see SETUP.md.")
     return profile
 
 
